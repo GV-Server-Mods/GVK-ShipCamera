@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<PluginData xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="GitHubPlugin">
+
+    <!-- The ID of the plugin, never change this -->
+    <Id>43E9A2E5-6E58-4700-8DD5-529D14490405</Id>
+
+    <RepoId>GV-Server-Mods/GVK-ShipCamera</RepoId>
+
+    <FriendlyName>GVK Ship Camera</FriendlyName>
+
+    <Author>GV Server Mods</Author>
+
+    <Tooltip>Third-person ship camera for planets that can look up at aircraft without jamming under the hull.</Tooltip>
+
+    <Description>
+        Prototype for the GV: Deserts of Kharak server. While you pilot a cockpit in third person in natural gravity, the camera orbits a pivot above your grid with gravity as up and a heading fixed in the world. Looking up, the camera stays at pivot height and only the view tilts, so you see the sky instead of your own hull. The camera never drops below the ground; other grids and rock pull it in as in vanilla.
+
+        Two mouse modes, switched with "/" by default: free look on Alt (the mouse flies the ship, Alt aims the camera) and mouse on camera (the mouse only aims the camera and never reaches the gyros). Space, turret control and camera blocks stay vanilla. WeaponCore aiming keeps working because the cockpit stays the camera.
+    </Description>
+
+    <!-- Only source code in these directories is compiled. -->
+    <SourceDirectories>
+        <Directory>ClientPlugin</Directory>
+    </SourceDirectories>
+
+    <!-- The current plugin version's commit hash, set when it is submitted to PluginHub -->
+    <Commit>TODO Git commit hash</Commit>
+
+</PluginData>
