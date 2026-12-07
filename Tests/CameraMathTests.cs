@@ -30,39 +30,61 @@ public class CameraMathTests
     [InlineData(12f)]
     [InlineData(30f)]
     [InlineData(85f)]
-    public void OrbitIsLevelPastTheBlend(float pitch) =>
-        Assert.Equal(0f, CameraMath.OrbitPitch(pitch, 12f));
+    public void OrbitHoldsPastTheBlend(float pitch) =>
+        Assert.Equal(6f, CameraMath.OrbitPitch(pitch, 12f), 5);
 
     [Fact]
-    public void OrbitBlendsSmoothlyAndOnlyDipsALittle()
+    public void OrbitStartsAtTheViewPitchAndSlowsToAStop()
     {
-        const float blend = 12f;
-        Assert.Equal(3f, CameraMath.OrbitPitch(6f, blend), 4);
+        Assert.Equal(4.5f, CameraMath.OrbitPitch(6f, 12f), 5);
+        Assert.Equal(0.1f, CameraMath.OrbitPitch(0.1f, 12f), 2);
+    }
 
-        var previous = 0f;
-        for (var p = 0.1f; p < blend; p += 0.1f)
+    [Theory]
+    [InlineData(5f)]
+    [InlineData(85f)]
+    public void NoBlendMeansNoDip(float pitch) => Assert.Equal(0f, CameraMath.OrbitPitch(pitch, 0f));
+
+    private static double CameraHeight(float pitch, float blend)
+    {
+        var orbit = CameraMath.Direction(Forward, Up, CameraMath.OrbitPitch(pitch, blend));
+        return (new Vector3D(0, 10, 0) - orbit * 30.0).Y;
+    }
+
+    // Owner, 2026-12-06: with a large blend the camera climbed back up while looking up.
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(12f)]
+    [InlineData(30f)]
+    [InlineData(45f)]
+    public void LookingUpNeverRaisesTheCamera(float blend)
+    {
+        var previous = CameraHeight(0f, blend);
+        for (var p = 0.1f; p <= 85f; p += 0.1f)
         {
-            var orbit = CameraMath.OrbitPitch(p, blend);
-            Assert.InRange(orbit, 0f, 0.3f * blend);
-            Assert.True(orbit <= p);
-            Assert.True(System.Math.Abs(orbit - previous) < 0.2f, "no jump in the blend");
-            previous = orbit;
+            var height = CameraHeight(p, blend);
+            Assert.True(height <= previous + 1e-9, $"camera rose at pitch {p} with blend {blend}");
+            Assert.True(previous - height < 0.1, $"camera jumped at pitch {p} with blend {blend}");
+            previous = height;
         }
     }
 
-    [Fact]
-    public void NoBlendMeansNoDip() => Assert.Equal(0f, CameraMath.OrbitPitch(5f, 0f));
+    [Theory]
+    [InlineData(12f)]
+    [InlineData(30f)]
+    [InlineData(45f)]
+    public void HeightIsContinuousAtTheBlendEnd(float blend)
+    {
+        Assert.Equal(CameraHeight(blend, blend), CameraHeight(blend - 0.01f, blend), 3);
+        Assert.Equal(CameraHeight(blend, blend), CameraHeight(blend + 0.01f, blend), 9);
+        Assert.Equal(CameraHeight(blend, blend), CameraHeight(85f, blend), 9);
+    }
 
     [Fact]
-    public void LookingUpKeepsTheCameraAtPivotHeight()
+    public void NoBlendHoldsAtPivotHeight()
     {
-        var pivot = new Vector3D(0, 10, 0);
-        for (var p = 12f; p <= 85f; p += 1f)
-        {
-            var orbit = CameraMath.Direction(Forward, Up, CameraMath.OrbitPitch(p, 12f));
-            var camera = pivot - orbit * 30.0;
-            Assert.Equal(pivot.Y, camera.Y, 6);
-        }
+        for (var p = 0f; p <= 85f; p += 1f)
+            Assert.Equal(10.0, CameraHeight(p, 0f), 6);
     }
 
     [Fact]

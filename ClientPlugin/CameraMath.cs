@@ -13,17 +13,16 @@ public static class CameraMath
         MathHelper.Clamp(pitchDeg, minDeg, maxDeg);
 
     // Pitch of the orbit arm for a view pitch. Level or looking down, the camera orbits the pivot.
-    // Looking up, the arm eases back to level over the blend angle, so the camera dips slightly
-    // and returns to pivot height while only the view keeps tilting up.
+    // Looking up, the arm's rise slows to a stop over the blend angle and then holds, so the camera
+    // stops dropping and stays there while only the view keeps tilting up. The arm pitch never
+    // decreases as the view pitch rises, so the camera never climbs back.
     public static float OrbitPitch(float viewPitchDeg, float blendDeg)
     {
-        if (viewPitchDeg <= 0f)
-            return viewPitchDeg;
-        if (blendDeg <= 0f || viewPitchDeg >= blendDeg)
-            return 0f;
+        if (viewPitchDeg <= 0f || blendDeg <= 0f)
+            return Math.Min(viewPitchDeg, 0f);
 
-        var t = viewPitchDeg / blendDeg;
-        return viewPitchDeg * (1f - t * t * (3f - 2f * t));
+        var p = Math.Min(viewPitchDeg, blendDeg);
+        return p - p * p / (2f * blendDeg);
     }
 
     // Highest point of an oriented box, as a coordinate along up.

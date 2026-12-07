@@ -92,7 +92,7 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref pitchMax, value);
     }
 
-    [Slider(0f, 30f, 1f, description: "Looking up, the camera stops dropping and only the view tilts; this is the blend angle", unit: "°")]
+    [Slider(0f, 30f, 1f, description: "Looking up, the camera's drop slows to a stop over this angle, then only the view tilts; 0 holds it at pivot height", unit: "°")]
     public float LookUpBlend
     {
         get => lookUpBlend;

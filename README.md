@@ -6,7 +6,7 @@ A prototype for the GV: Deserts of Kharak server. The vanilla third-person camer
 ## What it does
 
 - **Up is opposite gravity.** The camera orbits a pivot above your grid: the centre of mass, raised to the top of the grid (subgrids included) plus a margin. It stays level when the hull pitches or rolls.
-- **Looking up**, the camera stops dropping at pivot height and only the view tilts, so you see the sky, not your hull. The change blends in over the first few degrees.
+- **Looking up**, the camera stops dropping and stays there; only the view tilts, so you see the sky, not your hull. The look-up blend angle sets how gently the drop slows to a stop: at 0 the camera holds at pivot height, and a larger blend lets it settle a little lower. It never climbs back up.
 - **The ground is a floor.** The camera never goes below the ground plus a margin; it rises instead. Other grids and rock walls pull the camera in, as in vanilla.
 - **Position lags slightly; the view never does.** The lag runs with the ship, so a fast ship isn't trailed.
 - **Scroll zoom** is a multiple of the grid's size, so a rover and a carrier both frame well.
@@ -23,6 +23,8 @@ Press **`/`** while piloting to switch modes. A note on screen shows the new mod
 | Free look on Alt (default) | Flies the ship, as in vanilla. Hold Alt to aim the camera instead. | Follows the hull's heading; while Alt is held its heading is fixed in the world. |
 | Mouse on camera | Only aims the camera. The plugin keeps it from the gyros, so this works with gyros on. Keys and gamepad still rotate the ship. | Heading fixed in the world: turning the hull doesn't swing it. |
 
+Free look on Alt follows the hull because the mouse steers the hull there; mouse on camera stays world-fixed (owner, 2026-12-06).
+
 `/` is unbound in vanilla and in WeaponCore, which uses Alt, Ctrl, Shift, R, Middle mouse, NumPad0, Decimal and Page Up/Down. Rebind it in the config dialog.
 
 ## Tuning
@@ -34,7 +36,7 @@ Open Pulsar's plugin list, select **GVK Ship Camera** and click **Settings**. Ev
 | Pivot height | 1.5 m | above the top of the grid |
 | Ground floor | 2.5 m | lowest camera height above ground |
 | Pitch min / max | -60° / 85° | view pitch limits |
-| Look-up blend | 12° | blend from orbiting to tilting |
+| Look-up blend | 12° | how gently the camera's drop slows to a stop when looking up |
 | Position lag | 0.12 s | time constant; 0 = none |
 | Zoom min / max | 1.5x / 8x | scroll range, in multiples of grid size |
 | Chase pitch | -12° | free look on Alt: view pitch relative to the hull |
