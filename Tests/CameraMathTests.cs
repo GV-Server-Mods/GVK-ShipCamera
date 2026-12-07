@@ -1,3 +1,4 @@
+using System;
 using ClientPlugin;
 using VRageMath;
 using Xunit;
@@ -256,32 +257,80 @@ public class CameraMathTests
         Assert.True(Vector3D.Distance(Vector3D.Left, turned) < Eps);
     }
 
-    // Owner, 2026-12-06: in space up is the ship's up, turned to gravity's up as gravity rises.
-    [Theory]
-    [InlineData(0f, 0f)]
-    [InlineData(0.05f, 0f)]
-    [InlineData(0.15f, 0.5f)]
-    [InlineData(0.25f, 1f)]
-    [InlineData(1f, 1f)]
-    public void GravityWeightBlendsBetweenSpaceAndPlanet(float gravityG, float expected) =>
-        Assert.Equal(expected, CameraMath.GravityWeight(gravityG, 0.05f, 0.25f), 4);
-
-    [Fact]
-    public void TurnTowardGoesPartWay()
+    // Owner, 2026-12-07: a hard cut between the ship's up and gravity's up, with a hold so a grid
+    // skimming one level doesn't flicker.
+    private static bool RunLatch(ref CameraMath.UpLatch latch, float gravityG, int frames)
     {
-        var half = CameraMath.TurnToward(Vector3D.Right, Up, 0.5f);
-        Assert.True(Vector3D.Distance(Vector3D.Normalize(Vector3D.Right + Up), half) < Eps);
-        Assert.True(Vector3D.Distance(Up, CameraMath.TurnToward(Vector3D.Right, Up, 1f)) < Eps);
+        var cut = false;
+        for (var i = 0; i < frames; i++)
+            cut |= CameraMath.UpdateLatch(ref latch, gravityG, 0.05f, 0.25f, 1f / 60f, 0.5f);
+        return cut;
     }
 
-    // An upside-down ship at the gravity edge: the blend must not pass through a zero vector.
+    [Theory]
+    [InlineData(0.1f, false)]
+    [InlineData(0.2f, true)]
+    public void FreshLatchPicksByTheMidpoint(float gravityG, bool gravity) =>
+        Assert.Equal(gravity, CameraMath.FreshLatch(gravityG, 0.05f, 0.25f).Gravity);
+
     [Fact]
-    public void TurnTowardHandlesOppositeVectors()
+    public void LatchCutsToGravityAfterTheHold()
     {
-        var half = CameraMath.TurnToward(Vector3D.Down, Up, 0.5f);
-        Assert.Equal(1.0, half.Length(), 6);
-        Assert.Equal(0.0, Vector3D.Dot(half, Up), 6);
-        Assert.True(Vector3D.Distance(Up, CameraMath.TurnToward(Vector3D.Down, Up, 1f)) < 1e-5);
+        var latch = CameraMath.FreshLatch(0f, 0.05f, 0.25f);
+        Assert.False(RunLatch(ref latch, 0.3f, 29));
+        Assert.False(latch.Gravity);
+        Assert.True(RunLatch(ref latch, 0.3f, 1));
+        Assert.True(latch.Gravity);
+    }
+
+    [Fact]
+    public void LatchHoldsInsideTheBand()
+    {
+        // Between the two levels the latch keeps whichever up it had.
+        var space = CameraMath.FreshLatch(0f, 0.05f, 0.25f);
+        var planet = CameraMath.FreshLatch(1f, 0.05f, 0.25f);
+        Assert.False(RunLatch(ref space, 0.15f, 600));
+        Assert.False(RunLatch(ref planet, 0.15f, 600));
+        Assert.False(space.Gravity);
+        Assert.True(planet.Gravity);
+    }
+
+    // Owner, 2026-12-07: the instant cut yanked the camera; it eases from the old up to the new.
+    [Theory]
+    [InlineData(90.0)]
+    [InlineData(180.0)]
+    public void CutEasesFromOldUpToNewUp(double degrees)
+    {
+        var oldUp = Vector3D.TransformNormal(Up, MatrixD.CreateRotationZ(MathHelper.ToRadians(degrees)));
+        CameraMath.CutArc(oldUp, Up, Forward, out var axis, out var angle);
+        Assert.True(Vector3D.Distance(oldUp, CameraMath.EaseUp(Up, axis, angle, 0f)) < 1e-6);
+        Assert.True(Vector3D.Distance(Up, CameraMath.EaseUp(Up, axis, angle, 1f)) < 1e-6);
+
+        var last = CameraMath.EaseUp(Up, axis, angle, 0f);
+        for (var frame = 1; frame <= 60; frame++)
+        {
+            var next = CameraMath.EaseUp(Up, axis, angle, frame / 60f);
+            Assert.True(AngleDeg(last, next) < degrees / 60.0 * 1.6, $"step {frame}: {AngleDeg(last, next)}°");
+            Assert.True(Math.Abs(Vector3D.Dot(next, Forward)) < 1e-6, "left the roll about the view");
+            last = next;
+        }
+    }
+
+    private static double AngleDeg(Vector3D a, Vector3D b) =>
+        MathHelper.ToDegrees(Math.Acos(MathHelper.Clamp(Vector3D.Dot(Vector3D.Normalize(a), Vector3D.Normalize(b)), -1.0, 1.0)));
+
+    [Fact]
+    public void BriefDipsDoNotCut()
+    {
+        // Skimming the level for under the hold, again and again, never cuts.
+        var latch = CameraMath.FreshLatch(1f, 0.05f, 0.25f);
+        for (var i = 0; i < 20; i++)
+        {
+            Assert.False(RunLatch(ref latch, 0.04f, 20));
+            Assert.False(RunLatch(ref latch, 0.1f, 5));
+        }
+
+        Assert.True(latch.Gravity);
     }
 
     [Fact]
