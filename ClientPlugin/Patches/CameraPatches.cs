@@ -1,14 +1,59 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using System.Reflection.Emit;
 using HarmonyLib;
 using Sandbox.Engine.Utils;
 using Sandbox.Game.Entities;
 using Sandbox.Game.Gui;
+using VRage.Game.Entity;
 using VRage.Input;
 using VRage.Utils;
 using VRageMath;
 
 namespace ClientPlugin.Patches;
+
+// The HUD's artificial horizon takes the cockpit's orientation from its WorldMatrix and its anchor from
+// the crosshair's Position; while this camera drives, ShipCamera.HorizonMatrix and HorizonAnchor hand it
+// replacements. If a game update renames the method, the patch is skipped and the plugin still loads.
+[HarmonyPatch]
+[SuppressMessage("ReSharper", "UnusedType.Global")]
+[SuppressMessage("ReSharper", "UnusedMember.Global")]
+public static class HorizonPatch
+{
+    private static readonly MethodBase Target = AccessTools.Method(typeof(MyGuiScreenHudSpace), "DrawArtificialHorizonAndAltitude");
+    private static readonly MethodInfo WorldMatrix = AccessTools.PropertyGetter(typeof(MyEntity), nameof(MyEntity.WorldMatrix));
+    private static readonly MethodInfo CrosshairPosition = AccessTools.PropertyGetter(typeof(MyHudCrosshair), nameof(MyHudCrosshair.Position));
+
+    [HarmonyPrepare]
+    public static bool Prepare() => Target != null && WorldMatrix != null && CrosshairPosition != null;
+
+    [HarmonyTargetMethod]
+    public static MethodBase TargetMethod() => Target;
+
+    [HarmonyTranspiler]
+    public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+    {
+        var horizonMatrix = AccessTools.Method(typeof(ShipCamera), nameof(ShipCamera.HorizonMatrix));
+        var horizonAnchor = AccessTools.Method(typeof(ShipCamera), nameof(ShipCamera.HorizonAnchor));
+        foreach (var instruction in instructions)
+        {
+            if (instruction.Calls(WorldMatrix))
+            {
+                instruction.opcode = OpCodes.Call;
+                instruction.operand = horizonMatrix;
+            }
+            else if (instruction.Calls(CrosshairPosition))
+            {
+                instruction.opcode = OpCodes.Call;
+                instruction.operand = horizonAnchor;
+            }
+
+            yield return instruction;
+        }
+    }
+}
 
 [HarmonyPatch(typeof(MyThirdPersonSpectator))]
 [SuppressMessage("ReSharper", "UnusedType.Global")]

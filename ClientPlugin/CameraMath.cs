@@ -60,25 +60,59 @@ public static class CameraMath
         roll = MathHelper.Clamp((float)Vector3D.Dot(turn, hullBackward) / 4f, -5f, 5f);
     }
 
-    // How much gravity's up counts against the ship's up: 0 at or below spaceG, 1 at or above planetG,
-    // smoothstep between, so the camera's up turns without a jump at the gravity edge.
-    public static float GravityWeight(float gravityG, float spaceG, float planetG)
+    // Which up the camera uses: gravity's on planets, the ship's in space, with a hard cut between
+    // (owner, 2026-12-07: the blend through the gravity edge made dogfights dizzying; cut like Kerbal
+    // Space Program). It cuts to gravity's up once gravity holds at or above planetG, and back to the
+    // ship's once it holds at or below spaceG, each for holdSeconds, so a grid skimming one level
+    // doesn't flicker between the two.
+    public struct UpLatch
     {
-        var t = MathHelper.Clamp((gravityG - spaceG) / Math.Max(planetG - spaceG, 1e-3f), 0f, 1f);
-        return t * t * (3f - 2f * t);
+        public bool Gravity;
+        public float Pending;
     }
 
-    // Unit vector from turned toward to by fraction of the angle between them, along the shortest arc.
-    // Opposite vectors turn about any perpendicular, so an upside-down ship still gets a defined up.
-    public static Vector3D TurnToward(Vector3D from, Vector3D to, float fraction)
-    {
-        var axis = Vector3D.Cross(from, to);
-        var angle = Math.Atan2(axis.Length(), Vector3D.Dot(from, to));
-        if (angle < 1e-6)
-            return from;
+    // A fresh latch (taking a cockpit, back from first person) has no history: it picks by the
+    // midpoint of the two levels with no wait.
+    public static UpLatch FreshLatch(float gravityG, float spaceG, float planetG) =>
+        new UpLatch { Gravity = gravityG >= (spaceG + planetG) * 0.5f };
 
-        axis = axis.LengthSquared() > 1e-12 ? Vector3D.Normalize(axis) : Vector3D.CalculatePerpendicularVector(from);
-        return Vector3D.Normalize(Vector3D.TransformNormal(from, MatrixD.CreateFromAxisAngle(axis, angle * fraction)));
+    // The turn that takes the new up back to the old one, so the cut can be eased out (owner,
+    // 2026-12-07: the instant cut yanked the camera). Opposite ups turn about the view direction,
+    // a roll that keeps the view where it points.
+    public static void CutArc(Vector3D fromUp, Vector3D toUp, Vector3D look, out Vector3D axis, out double angle)
+    {
+        axis = Vector3D.Cross(toUp, fromUp);
+        var sin = axis.Length();
+        angle = Math.Atan2(sin, Vector3D.Dot(toUp, fromUp));
+        if (sin > 1e-6)
+        {
+            axis /= sin;
+            return;
+        }
+
+        axis = look - toUp * Vector3D.Dot(look, toUp);
+        axis = axis.LengthSquared() > 1e-6 ? Vector3D.Normalize(axis) : Vector3D.CalculatePerpendicularVector(toUp);
+    }
+
+    // The camera's up during the eased cut: the old up at progress 0, the new one at 1, smoothstep between.
+    public static Vector3D EaseUp(Vector3D toUp, Vector3D axis, double angle, float progress)
+    {
+        var t = MathHelper.Clamp(progress, 0f, 1f);
+        var left = angle * (1.0 - t * t * (3.0 - 2.0 * t));
+        return left < 1e-9 ? toUp : Vector3D.Normalize(Vector3D.TransformNormal(toUp, MatrixD.CreateFromAxisAngle(axis, left)));
+    }
+
+    // Returns true on the frame the latch cuts.
+    public static bool UpdateLatch(ref UpLatch latch, float gravityG, float spaceG, float planetG, float dt, float holdSeconds)
+    {
+        var other = latch.Gravity ? gravityG <= spaceG : gravityG >= planetG;
+        latch.Pending = other ? latch.Pending + dt : 0f;
+        if (latch.Pending < holdSeconds)
+            return false;
+
+        latch.Gravity = !latch.Gravity;
+        latch.Pending = 0f;
+        return true;
     }
 
     // Applies the shortest rotation that takes fromUp to toUp to v, so the camera's heading turns with

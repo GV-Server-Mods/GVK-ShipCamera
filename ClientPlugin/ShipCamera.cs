@@ -36,9 +36,14 @@ internal static class ShipCamera
     private const float CameraRadius = 0.4f;
     private const float MinDistance = 4f;
     private const float MaxDistance = 200f;
-    // Owner, 2026-12-06: in space up is the cockpit's up; it turns to gravity's up between these levels (g).
+    // Owner, 2026-12-06: in space up is the cockpit's up, on planets gravity's up. Owner, 2026-12-07: a
+    // hard cut between them, to gravity's up once gravity holds at or above PlanetGravity (g) for
+    // CutHoldSeconds, back to the cockpit's once it holds at or below SpaceGravity.
     private const float SpaceGravity = 0.05f;
     private const float PlanetGravity = 0.25f;
+    private const float CutHoldSeconds = 0.5f;
+    // Owner, 2026-12-07: the instant cut yanked the camera; the new up eases in over this long.
+    private const float CutSeconds = 1f;
     private const int GroupRefreshTicks = 60;
 
     // Private fields of MyThirdPersonSpectator. Kept in their own class: if a game update renames one,
@@ -68,6 +73,10 @@ internal static class ShipCamera
     private static float pitch;
     private static double ownRadius;
     private static bool underground;
+    private static CameraMath.UpLatch upLatch;
+    private static Vector3D cutAxis;
+    private static double cutAngle;
+    private static float cutElapsed = CutSeconds;
     private static float yawOffset;
     private static float pitchOffset;
     private static float zoom = StartZoom;
@@ -110,11 +119,28 @@ internal static class ShipCamera
         }
 
         var lastUp = up;
-        up = UpFor(controlled, gravity);
         var frame = MySession.Static.GameplayFrameCounter;
         var snap = controlled != cockpit || frame - lastFrame > 1;
+        up = UpFor(controlled, gravity, snap, out var cut);
+        if (cut)
+        {
+            CameraMath.CutArc(lastUp, up, CameraMath.Direction(heading, lastUp, pitch), out cutAxis, out cutAngle);
+            cutElapsed = 0f;
+        }
+        else if (snap)
+            cutElapsed = CutSeconds;
+
+        var easing = cutElapsed < CutSeconds;
+        if (easing)
+        {
+            cutElapsed += Dt;
+            up = CameraMath.EaseUp(up, cutAxis, cutAngle, cutElapsed / CutSeconds);
+        }
+
         if (controlled != cockpit)
             Take(controlled, up);
+        else if (easing)
+            KeepLook(lastUp, up);
         else if (!snap)
             heading = CameraMath.CarryWithUp(heading, lastUp, up);
         lastFrame = frame;
@@ -147,16 +173,63 @@ internal static class ShipCamera
         return controlled;
     }
 
-    // Gravity's up on planets, the cockpit's up in space, turned between them as gravity fades.
-    private static Vector3D UpFor(MyCockpit controlled, Vector3 gravity)
+    // Gravity's up on planets, the cockpit's up in space, with a hard cut between (CameraMath.UpLatch).
+    // cut is true on the frame the camera switches.
+    private static Vector3D UpFor(MyCockpit controlled, Vector3 gravity, bool fresh, out bool cut)
     {
-        var shipUp = controlled.WorldMatrix.Up;
         var strength = gravity.Length();
-        if (strength < 1e-4f)
-            return shipUp;
+        var gravityG = strength / MyGravityProviderSystem.G;
+        cut = false;
+        if (fresh)
+            upLatch = CameraMath.FreshLatch(gravityG, SpaceGravity, PlanetGravity);
+        else
+            cut = CameraMath.UpdateLatch(ref upLatch, gravityG, SpaceGravity, PlanetGravity, Dt, CutHoldSeconds);
 
-        var weight = CameraMath.GravityWeight(strength / MyGravityProviderSystem.G, SpaceGravity, PlanetGravity);
-        return CameraMath.TurnToward(shipUp, -gravity / strength, weight);
+        return upLatch.Gravity && strength > 1e-4f ? -gravity / strength : controlled.WorldMatrix.Up;
+    }
+
+    // The HUD's artificial horizon reads the cockpit's orientation: its tilt from Right and Up, its
+    // height from Forward. While this camera drives, the tilt comes from the camera, so the line lies
+    // level like the real horizon (owner, 2026-12-06: it rolled opposite to the vehicle), and Forward is
+    // the nose flattened level, so the game adds no height: HorizonAnchor already puts the line there.
+    public static MatrixD HorizonMatrix(MyEntity entity)
+    {
+        if (cockpit == null || entity != cockpit || MySector.MainCamera == null)
+            return entity.WorldMatrix;
+
+        var matrix = MySector.MainCamera.WorldMatrix;
+        matrix.Forward = LevelPoint(out var level, out _) ? level : cockpit.WorldMatrix.Forward;
+        return matrix;
+    }
+
+    // The HUD hangs the artificial horizon and altitude off the ship's crosshair (where the nose points)
+    // and moves the line from there by a fixed scale of the nose's pitch. Behind the trailing chase
+    // camera that scale doesn't match what the camera sees, so the line ran away from the crosshair and
+    // came back (owner, 2026-12-06). While this camera drives, the line goes where the camera sees the
+    // level point 1000 m ahead (the distance the game puts the crosshair at), with no pitch offset:
+    // the crosshair touches the line exactly when the nose is level.
+    public static Vector2 HorizonAnchor(MyHudCrosshair crosshair) =>
+        cockpit != null && LevelPoint(out _, out var screen) ? screen : crosshair.Position;
+
+    // The nose's heading flattened level, and where the camera sees the point 1000 m along it.
+    private static bool LevelPoint(out Vector3D level, out Vector2 screen)
+    {
+        screen = Vector2.Zero;
+        var position = cockpit.PositionComp.GetPosition();
+        var up = -(Vector3D)MyGravityProviderSystem.CalculateNaturalGravityInPoint(position);
+        level = cockpit.WorldMatrix.Forward;
+        if (up.LengthSquared() < 1e-6)
+            return false;
+
+        up.Normalize();
+        level -= up * level.Dot(up);
+        if (level.LengthSquared() < 1e-4)
+            level = MySector.MainCamera.WorldMatrix.Forward - up * MySector.MainCamera.WorldMatrix.Forward.Dot(up);
+        if (level.LengthSquared() < 1e-6)
+            return false;
+
+        level.Normalize();
+        return MyHudCrosshair.GetProjectedVector(position + 1000.0 * level, ref screen);
     }
 
     // Drops every grid reference, so a closed world's grids aren't kept alive after it unloads.
@@ -215,6 +288,14 @@ internal static class ShipCamera
         pitchOffset = 0f;
         ConfigStorage.Save(Config);
         MyAPIGateway.Utilities.ShowNotification(Config.Mode == MouseMode.MouseOnCamera ? "Rover Camera: mouse on camera" : "Rover Camera: free look on Alt", 1500);
+    }
+
+    // While the cut eases in, the camera keeps looking the same way, so only the horizon turns.
+    private static void KeepLook(Vector3D fromUp, Vector3D toUp)
+    {
+        var look = CameraMath.Direction(heading, fromUp, pitch);
+        heading = CameraMath.Flatten(look, toUp, heading);
+        pitch = CameraMath.PitchOf(look, toUp);
     }
 
     private static void Aim(Vector3D up)
