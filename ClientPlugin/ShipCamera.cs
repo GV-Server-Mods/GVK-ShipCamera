@@ -19,7 +19,7 @@ using VRageMath;
 
 namespace ClientPlugin;
 
-// Drives MyThirdPersonSpectator while piloting a cockpit in third person in natural gravity.
+// Drives MyThirdPersonSpectator while sitting in a cockpit in third person, on planets and in space.
 // The cockpit stays the camera controller, so WeaponCore keeps its reticle and aiming.
 internal static class ShipCamera
 {
@@ -36,18 +36,27 @@ internal static class ShipCamera
     private const float CameraRadius = 0.4f;
     private const float MinDistance = 4f;
     private const float MaxDistance = 200f;
-    private const float MinGravity = 0.05f;
+    // Owner, 2026-12-06: in space up is the cockpit's up; it turns to gravity's up between these levels (g).
+    private const float SpaceGravity = 0.05f;
+    private const float PlanetGravity = 0.25f;
     private const int GroupRefreshTicks = 60;
 
-    private static readonly AccessTools.FieldRef<MyThirdPersonSpectator, Vector3D> PositionSafe = Field<Vector3D>("m_positionSafe");
-    private static readonly AccessTools.FieldRef<MyThirdPersonSpectator, Vector3D> Position = Field<Vector3D>("m_position");
-    private static readonly AccessTools.FieldRef<MyThirdPersonSpectator, Vector3D> DesiredPosition = Field<Vector3D>("m_desiredPosition");
-    private static readonly AccessTools.FieldRef<MyThirdPersonSpectator, Vector3D> Target = Field<Vector3D>("m_target");
-    private static readonly AccessTools.FieldRef<MyThirdPersonSpectator, Vector3D> LastTarget = Field<Vector3D>("m_lastTarget");
-    private static readonly AccessTools.FieldRef<MyThirdPersonSpectator, MatrixD> TargetOrientation = Field<MatrixD>("m_targetOrientation");
-    private static readonly AccessTools.FieldRef<MyThirdPersonSpectator, bool> DisableSpring = Field<bool>("m_disableSpringThisFrame");
+    // Private fields of MyThirdPersonSpectator. Kept in their own class: if a game update renames one,
+    // only this class fails to load, and the Update patch turns the camera off instead of crashing.
+    private static class Fields
+    {
+        public static readonly AccessTools.FieldRef<MyThirdPersonSpectator, Vector3D> PositionSafe = AccessTools.FieldRefAccess<MyThirdPersonSpectator, Vector3D>("m_positionSafe");
+        public static readonly AccessTools.FieldRef<MyThirdPersonSpectator, Vector3D> Position = AccessTools.FieldRefAccess<MyThirdPersonSpectator, Vector3D>("m_position");
+        public static readonly AccessTools.FieldRef<MyThirdPersonSpectator, Vector3D> DesiredPosition = AccessTools.FieldRefAccess<MyThirdPersonSpectator, Vector3D>("m_desiredPosition");
+        public static readonly AccessTools.FieldRef<MyThirdPersonSpectator, Vector3D> Target = AccessTools.FieldRefAccess<MyThirdPersonSpectator, Vector3D>("m_target");
+        public static readonly AccessTools.FieldRef<MyThirdPersonSpectator, Vector3D> LastTarget = AccessTools.FieldRefAccess<MyThirdPersonSpectator, Vector3D>("m_lastTarget");
+        public static readonly AccessTools.FieldRef<MyThirdPersonSpectator, MatrixD> TargetOrientation = AccessTools.FieldRefAccess<MyThirdPersonSpectator, MatrixD>("m_targetOrientation");
+        public static readonly AccessTools.FieldRef<MyThirdPersonSpectator, bool> DisableSpring = AccessTools.FieldRefAccess<MyThirdPersonSpectator, bool>("m_disableSpringThisFrame");
+    }
+
 
     private static readonly List<MyCubeGrid> groupGrids = new List<MyCubeGrid>();
+    private static readonly List<MyCubeGrid> attachedGrids = new List<MyCubeGrid>();
     private static readonly List<MyPhysics.HitInfo> hits = new List<MyPhysics.HitInfo>(16);
 
     private static MyCockpit cockpit;
@@ -55,7 +64,12 @@ internal static class ShipCamera
     private static int lastFrame;
     private static int nextGroupRefresh;
     private static Vector3D heading;
+    private static Vector3D up;
     private static float pitch;
+    private static double ownRadius;
+    private static bool underground;
+    private static float yawOffset;
+    private static float pitchOffset;
     private static float zoom = StartZoom;
     private static Vector3D lagged;
     private static Vector2 pendingLook;
@@ -63,9 +77,6 @@ internal static class ShipCamera
     private static bool hasSphere;
 
     private static Config Config => Config.Current;
-
-    private static AccessTools.FieldRef<MyThirdPersonSpectator, T> Field<T>(string name) =>
-        AccessTools.FieldRefAccess<MyThirdPersonSpectator, T>(name);
 
     // True while this camera drives the view for the given controller.
     public static bool IsDriving(MyShipController controller) =>
@@ -75,6 +86,15 @@ internal static class ShipCamera
         && !cockpit.IsInFirstPersonView;
 
     public static void AddLook(Vector2 rotationIndicator) => pendingLook += rotationIndicator;
+
+    // True when this controller is the one flying its grid.
+    public static bool IsFlying(MyShipController controller) =>
+        controller.CubeGrid?.GridSystems?.ControlSystem?.GetShipController()?.ControllableEntity == controller;
+
+    // Owner, 2026-12-06: a seat that isn't flying the grid (passenger seat, a second cockpit) always
+    // uses mouse on camera, since its mouse can't fly the ship; the saved mode is kept for the pilot.
+    public static MouseMode Mode =>
+        cockpit != null && !IsFlying(cockpit) ? MouseMode.MouseOnCamera : Config.Mode;
 
     public static void AddZoom(int wheelDelta) => zoom = CameraMath.Zoom(zoom, wheelDelta, Config.ZoomMin, Config.ZoomMax);
 
@@ -89,11 +109,14 @@ internal static class ShipCamera
             return false;
         }
 
-        var up = -Vector3D.Normalize(gravity);
+        var lastUp = up;
+        up = UpFor(controlled, gravity);
         var frame = MySession.Static.GameplayFrameCounter;
         var snap = controlled != cockpit || frame - lastFrame > 1;
         if (controlled != cockpit)
             Take(controlled, up);
+        else if (!snap)
+            heading = CameraMath.CarryWithUp(heading, lastUp, up);
         lastFrame = frame;
 
         // A split or merge moves the cockpit to another grid.
@@ -121,7 +144,28 @@ internal static class ShipCamera
             return null;
 
         gravity = MyGravityProviderSystem.CalculateNaturalGravityInPoint(controlled.CubeGrid.PositionComp.WorldAABB.Center);
-        return gravity.Length() < MinGravity ? null : controlled;
+        return controlled;
+    }
+
+    // Gravity's up on planets, the cockpit's up in space, turned between them as gravity fades.
+    private static Vector3D UpFor(MyCockpit controlled, Vector3 gravity)
+    {
+        var shipUp = controlled.WorldMatrix.Up;
+        var strength = gravity.Length();
+        if (strength < 1e-4f)
+            return shipUp;
+
+        var weight = CameraMath.GravityWeight(strength / MyGravityProviderSystem.G, SpaceGravity, PlanetGravity);
+        return CameraMath.TurnToward(shipUp, -gravity / strength, weight);
+    }
+
+    // Drops every grid reference, so a closed world's grids aren't kept alive after it unloads.
+    public static void Reset()
+    {
+        cockpit = null;
+        grid = null;
+        groupGrids.Clear();
+        attachedGrids.Clear();
     }
 
     private static void Take(MyCockpit controlled, Vector3D up)
@@ -132,7 +176,10 @@ internal static class ShipCamera
         var hull = controlled.WorldMatrix;
         heading = CameraMath.Flatten(hull.Forward, up, -hull.Up);
         pitch = CameraMath.ClampPitch(CameraMath.PitchOf(hull.Forward, up) + Config.ChasePitch, Config.PitchMin, Config.PitchMax);
+        yawOffset = 0f;
+        pitchOffset = 0f;
         pendingLook = Vector2.Zero;
+        zoom = MathHelper.Clamp(zoom, Config.ZoomMin, Config.ZoomMax);
     }
 
     // Hands the camera back to vanilla without a jump of its target.
@@ -141,14 +188,15 @@ internal static class ShipCamera
         if (!cockpit.Closed)
         {
             var head = cockpit.GetHeadMatrix(true).Translation;
-            Target(spectator) = head;
-            LastTarget(spectator) = head;
+            Fields.Target(spectator) = head;
+            Fields.LastTarget(spectator) = head;
         }
 
-        DisableSpring(spectator) = true;
+        Fields.DisableSpring(spectator) = true;
         cockpit = null;
         grid = null;
         groupGrids.Clear();
+        attachedGrids.Clear();
     }
 
     private static void HandleSwitchKey()
@@ -156,15 +204,26 @@ internal static class ShipCamera
         if (!Config.SwitchKey.HasPressed(MyInput.Static) || !(MyScreenManager.GetScreenWithFocus() is MyGuiScreenGamePlay))
             return;
 
+        if (!IsFlying(cockpit))
+        {
+            MyAPIGateway.Utilities.ShowNotification("Rover Camera: passenger seat, mouse on camera", 1500);
+            return;
+        }
+
         Config.Mode = Config.Mode == MouseMode.FreeLookOnAlt ? MouseMode.MouseOnCamera : MouseMode.FreeLookOnAlt;
+        yawOffset = 0f;
+        pitchOffset = 0f;
         ConfigStorage.Save(Config);
-        MyAPIGateway.Utilities.ShowNotification(Config.Mode == MouseMode.MouseOnCamera ? "Ship camera: mouse on camera" : "Ship camera: free look on Alt", 1500);
+        MyAPIGateway.Utilities.ShowNotification(Config.Mode == MouseMode.MouseOnCamera ? "Rover Camera: mouse on camera" : "Rover Camera: free look on Alt", 1500);
     }
 
     private static void Aim(Vector3D up)
     {
         heading = CameraMath.Flatten(heading, up, heading);
-        var freeLook = Config.Mode == MouseMode.MouseOnCamera || MyInput.Static.IsLookAround();
+        var hull = cockpit.WorldMatrix;
+        var hullHeading = CameraMath.Flatten(hull.Forward, up, heading);
+        var chasePitch = CameraMath.PitchOf(hull.Forward, up) + Config.ChasePitch;
+        var freeLook = Mode == MouseMode.MouseOnCamera || MyInput.Static.IsLookAround();
         if (freeLook)
         {
             var degrees = MyInput.Static.GetMouseSensitivity() * IndicatorToDegrees;
@@ -173,23 +232,49 @@ internal static class ShipCamera
         }
         else
         {
-            var hull = cockpit.WorldMatrix;
+            // Free look on Alt with Alt released: chase the hull, or the angle left from free look.
+            if (Config.ReturnToCenter)
+            {
+                yawOffset = 0f;
+                pitchOffset = 0f;
+            }
+
             var follow = CameraMath.Follow(Dt, 1f / ChaseRate);
-            heading = CameraMath.Flatten(Vector3D.Lerp(heading, CameraMath.Flatten(hull.Forward, up, heading), follow), up, heading);
-            pitch += (CameraMath.PitchOf(hull.Forward, up) + Config.ChasePitch - pitch) * follow;
+            var target = CameraMath.Yaw(hullHeading, up, yawOffset);
+            heading = CameraMath.Flatten(Vector3D.Lerp(heading, target, follow), up, heading);
+            pitch += (chasePitch + pitchOffset - pitch) * follow;
         }
 
         pitch = CameraMath.ClampPitch(pitch, Config.PitchMin, Config.PitchMax);
         pendingLook = Vector2.Zero;
+
+        // The angle from the chase view, kept when Alt is released and return to center is off.
+        if (freeLook)
+        {
+            yawOffset = CameraMath.YawBetween(hullHeading, heading, up);
+            pitchOffset = pitch - chasePitch;
+        }
     }
 
     private static void Place(MyThirdPersonSpectator spectator, Vector3D up, bool snap)
     {
-        Measure(up, out var centerOfMass, out var top, out var size);
-        var pivot = CameraMath.Pivot(centerOfMass, up, top, Config.PivotHeight);
+        var hull = cockpit.WorldMatrix;
+        var lengthAxis = CameraMath.Flatten(hull.Forward, up, -hull.Up);
+        var widthAxis = Vector3D.Cross(lengthAxis, up);
+        Measure(hull, out var centerOfMass, out var height, out var size, out var halfLength, out var halfWidth);
+        var top = Vector3D.Dot(centerOfMass, up) + height;
+        // Ellipse orbit shaped by the grid, scaled so its long end matches the circle (shape 0%):
+        // only the sides of a long ship come in.
+        var scale = size / Math.Max(Math.Max(halfLength, halfWidth), 0.5);
+        size = CameraMath.EllipseRadius(heading, lengthAxis, widthAxis, halfLength * scale, halfWidth * scale, Config.EllipseShape / 100f);
+        // The pivot sits above the hull; a cast from the cockpit head (vanilla's cast origin) keeps it
+        // under any ceiling, so the arm never starts on the far side of a roof.
+        var pivot = Collide(cockpit.GetHeadMatrix(true).Translation, CameraMath.Pivot(centerOfMass, up, top, Config.PivotLevel / 100f));
+        underground = IsUnderground(pivot);
         var distance = MathHelper.Clamp(size * zoom, MinDistance, MaxDistance);
         var look = CameraMath.Direction(heading, up, pitch);
-        var orbit = CameraMath.Direction(heading, up, CameraMath.OrbitPitch(pitch, Config.LookUpBlend));
+        var floorPitch = FloorPitch(pivot, distance);
+        var orbit = CameraMath.Direction(heading, up, CameraMath.OrbitPitch(CameraMath.FramedPitch(pitch, Config.LookUpFraming, Config.LookUpBlend), floorPitch, Config.LookUpBlend));
         var desired = pivot - orbit * distance;
 
         // The lag runs in the grid's moving frame, so the camera never trails a fast ship.
@@ -198,34 +283,51 @@ internal static class ShipCamera
         else
             lagged = Vector3D.Lerp(lagged + grid.Physics.LinearVelocity * Dt, desired, CameraMath.Follow(Dt, Config.PositionLag));
 
-        var position = AboveGround(Collide(pivot, lagged));
+        // Raise first, then collide: the raise uses the generated terrain height (no dug voxels), so
+        // only the cast may have the last word on where the camera can be.
+        var position = Collide(pivot, AboveGround(lagged));
 
         var viewUp = Vector3D.Normalize(up - look * Vector3D.Dot(up, look));
-        TargetOrientation(spectator) = MatrixD.CreateWorld(Vector3D.Zero, look, viewUp);
-        Target(spectator) = position + look * distance;
-        LastTarget(spectator) = Target(spectator);
-        PositionSafe(spectator) = position;
-        Position(spectator) = position;
-        DesiredPosition(spectator) = position;
+        Fields.TargetOrientation(spectator) = MatrixD.CreateWorld(Vector3D.Zero, look, viewUp);
+        Fields.Target(spectator) = position + look * distance;
+        Fields.LastTarget(spectator) = Fields.Target(spectator);
+        Fields.PositionSafe(spectator) = position;
+        Fields.Position(spectator) = position;
+        Fields.DesiredPosition(spectator) = position;
 
         // Vanilla's "no room" timer would force the cockpit to first person.
         spectator.ResetInternalTimers();
     }
 
-    private static void Measure(Vector3D up, out Vector3D centerOfMass, out double top, out double size)
+    // Centre of mass and bounding radius of the grid and its subgrids, plus the roof height, half
+    // length and half width out from the centre of mass. Owner, 2026-12-06: these are measured in the
+    // cockpit's own axes, so rolling a wide plane or pitching a long ship doesn't move the pivot or
+    // the orbit (measured along gravity, a rolled wing's tip became the roof).
+    private static void Measure(MatrixD hull, out Vector3D centerOfMass,
+        out double height, out double size, out double halfLength, out double halfWidth)
     {
+        var up = hull.Up;
+        var lengthAxis = hull.Forward;
+        var widthAxis = hull.Right;
         if (MySession.Static.GameplayFrameCounter >= nextGroupRefresh || groupGrids.Count == 0)
         {
             nextGroupRefresh = MySession.Static.GameplayFrameCounter + GroupRefreshTicks;
             groupGrids.Clear();
             MyCubeGridGroups.Static.Mechanical.GetGroupNodes(grid, groupGrids);
+
+            // Connectors and landing gear link grids in the physical group, not the mechanical one.
+            // The dynamic group skips links to static grids, so ships docked at the same station
+            // aren't chained into yours.
+            attachedGrids.Clear();
+            MyCubeGridGroups.Static.PhysicalDynamic.GetGroupNodes(grid, attachedGrids);
         }
 
         var reference = grid.PositionComp.WorldAABB.Center;
         var weighted = Vector3D.Zero;
         var mass = 0.0;
-        top = double.MinValue;
+        var top = double.MinValue;
         size = 0.0;
+        double minLength = double.MaxValue, maxLength = double.MinValue, minWidth = double.MaxValue, maxWidth = double.MinValue;
         foreach (var member in groupGrids)
         {
             if (member.Closed)
@@ -237,6 +339,15 @@ internal static class ShipCamera
             top = Math.Max(top, CameraMath.TopAlong(up, center, world.Right, world.Up, world.Backward, box.HalfExtents));
             size = Math.Max(size, Vector3D.Distance(center, reference) + box.HalfExtents.Length());
 
+            var along = Vector3D.Dot(center, lengthAxis);
+            var span = CameraMath.HalfSpanAlong(lengthAxis, world.Right, world.Up, world.Backward, box.HalfExtents);
+            minLength = Math.Min(minLength, along - span);
+            maxLength = Math.Max(maxLength, along + span);
+            along = Vector3D.Dot(center, widthAxis);
+            span = CameraMath.HalfSpanAlong(widthAxis, world.Right, world.Up, world.Backward, box.HalfExtents);
+            minWidth = Math.Min(minWidth, along - span);
+            maxWidth = Math.Max(maxWidth, along + span);
+
             var physics = member.Physics;
             if (physics != null && physics.Mass > 0f)
             {
@@ -246,8 +357,19 @@ internal static class ShipCamera
         }
 
         centerOfMass = mass > 0.0 ? weighted / mass : reference;
+        ownRadius = size;
         if (top == double.MinValue)
-            top = Vector3D.Dot(centerOfMass, up);
+        {
+            height = 0.0;
+            halfLength = halfWidth = size;
+            return;
+        }
+
+        height = top - Vector3D.Dot(centerOfMass, up);
+        var c = Vector3D.Dot(centerOfMass, lengthAxis);
+        halfLength = Math.Max(maxLength - c, c - minLength);
+        c = Vector3D.Dot(centerOfMass, widthAxis);
+        halfWidth = Math.Max(maxWidth - c, c - minWidth);
     }
 
     // Other grids and rock shorten the camera arm, as in vanilla. A sphere keeps the near plane out of walls.
@@ -284,12 +406,86 @@ internal static class ShipCamera
     {
         if (entity == null || entity is MyCharacter || entity is MyFloatingObject || entity is MyDebrisBase || entity is MySafeZone)
             return true;
-        return entity.GetTopMostParent() is MyCubeGrid hitGrid && groupGrids.Contains(hitGrid);
+        // Owner, 2026-12-06: the camera passes through grids docked by connector or locked by landing
+        // gear, but a static grid (a base or station you are parked on) still blocks it.
+        // With the size limit on, an attached grid larger than your vehicle (a carrier you are parked on) blocks it too.
+        if (!(entity.GetTopMostParent() is MyCubeGrid hitGrid))
+            return false;
+        if (groupGrids.Contains(hitGrid))
+            return true;
+        if (hitGrid.IsStatic || !attachedGrids.Contains(hitGrid))
+            return false;
+        return !Config.AttachedSizeLimit || ConstructRadius(hitGrid) < ownRadius;
+    }
+
+    // The largest grid of the hit grid's rotor, hinge and piston group, so a large carrier's turrets
+    // and doors block the camera as its hull does.
+    private static float ConstructRadius(MyCubeGrid hitGrid)
+    {
+        var group = MyCubeGridGroups.Static.Mechanical.GetGroup(hitGrid);
+        if (group == null)
+            return hitGrid.PositionComp.LocalAABB.HalfExtents.Length();
+
+        var radius = 0f;
+        foreach (var node in group.Nodes)
+            radius = Math.Max(radius, node.NodeData.PositionComp.LocalAABB.HalfExtents.Length());
+        return radius;
+    }
+
+    // In a tunnel or bunker below the planet's generated surface, the terrain floor and the raise would
+    // push the camera up into the ceiling, so only the downward ray and the collision cast apply there.
+    private static bool IsUnderground(Vector3D pivot)
+    {
+        var planet = MyGamePruningStructure.GetClosestPlanet(pivot);
+        if (planet == null)
+            return false;
+
+        var center = planet.PositionComp.GetPosition();
+        var surface = planet.GetClosestSurfacePointGlobal(ref pivot);
+        return Vector3D.DistanceSquared(pivot, center) < Vector3D.DistanceSquared(surface, center);
+    }
+
+    // Arm pitch at which the camera reaches the floor under it, at the current distance: the planet's
+    // terrain, or whatever a ray straight down from the camera's spot finds first (a carrier deck,
+    // rock, dug terrain; your own grids are skipped). The camera hinges there instead of sliding in
+    // under your craft. In open air it is beyond the pitch limits.
+    private static float FloorPitch(Vector3D pivot, double distance)
+    {
+        var below = pivot - heading * distance;
+        var drop = distance + Config.GroundFloor;
+
+        var planet = underground ? null : MyGamePruningStructure.GetClosestPlanet(below);
+        if (planet != null)
+        {
+            var center = planet.PositionComp.GetPosition();
+            var surface = planet.GetClosestSurfacePointGlobal(ref below);
+            drop = Math.Min(drop, Vector3D.Distance(pivot, center) - Vector3D.Distance(surface, center));
+        }
+
+        // Owner, 2026-12-06: landed on a carrier and looking up, the deck pushed the camera under the craft.
+        hits.Clear();
+        MyPhysics.CastRay(below, below - up * drop, hits);
+        foreach (var hit in hits)
+        {
+            if (!IsIgnored(hit.HkHitInfo.GetHitEntity() as MyEntity))
+                drop = Math.Min(drop, Vector3D.Dot(below - hit.Position, up));
+        }
+
+        hits.Clear();
+        return CameraMath.FloorPitch(drop - Config.GroundFloor, distance);
+    }
+
+    // Mouse steering for free look on Alt, turned into the cockpit's axes so the mouse turns the
+    // ship as the camera sees it, even upside down.
+    public static void SteerFromCamera(Vector2 mouse, out Vector2 rotation, out float roll)
+    {
+        var hull = cockpit.WorldMatrix;
+        CameraMath.CameraRelativeSteer(mouse, Vector3D.Cross(heading, up), up, hull.Right, hull.Up, hull.Backward, out rotation, out roll);
     }
 
     private static Vector3D AboveGround(Vector3D position)
     {
-        var planet = MyGamePruningStructure.GetClosestPlanet(position);
+        var planet = underground ? null : MyGamePruningStructure.GetClosestPlanet(position);
         if (planet == null)
             return position;
 

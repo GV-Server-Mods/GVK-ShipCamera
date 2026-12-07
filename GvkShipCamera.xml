@@ -6,16 +6,18 @@
 
     <RepoId>GV-Server-Mods/GVK-ShipCamera</RepoId>
 
-    <FriendlyName>GVK Ship Camera</FriendlyName>
+    <FriendlyName>Rover Camera</FriendlyName>
 
     <Author>GV Server Mods</Author>
 
-    <Tooltip>Third-person ship camera for planets that can look up at aircraft without jamming under the hull.</Tooltip>
+    <Tooltip>Third-person ship camera for planets: look up at aircraft without the camera jamming under your hull.</Tooltip>
 
     <Description>
-        Prototype for the GV: Deserts of Kharak server. While you pilot a cockpit in third person in natural gravity, the camera orbits a pivot above your grid with gravity as up and a heading fixed in the world. Looking up, the camera stays at pivot height and only the view tilts, so you see the sky instead of your own hull. The camera never drops below the ground; other grids and rock pull it in as in vanilla.
+        Made for the GV: Deserts of Kharak server. While you pilot a cockpit in third person on a planet, the camera takes gravity as up and orbits the top of your grid, so the horizon stays level. In space, up is your ship's up. Look up and the camera swings down while the view tilts past your hull to the sky. Near the ground it stops above the terrain instead of jamming under the hull.
 
-        Two mouse modes, switched with "/" by default: free look on Alt (the mouse flies the ship, Alt aims the camera) and mouse on camera (the mouse only aims the camera and never reaches the gyros). Space, turret control and camera blocks stay vanilla. WeaponCore aiming keeps working because the cockpit stays the camera.
+        Press / to switch mouse modes. Free look on Alt: the mouse flies the ship as the camera sees it, even upside down, and Alt aims the camera. Mouse on camera: the mouse only aims the camera. Alt + scroll zooms; the wheel alone stays with WeaponCore. WeaponCore aiming still works. First person, turrets and camera blocks keep the game's own camera.
+
+        Tune every number under Settings in the plugin list. Report bugs at https://github.com/GV-Server-Mods/GVK-ShipCamera/issues
     </Description>
 
     <!-- Only source code in these directories is compiled. -->

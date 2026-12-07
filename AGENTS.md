@@ -1,6 +1,6 @@
 # GVK-ShipCamera
 
-Pulsar client plugin for the GV: Deserts of Kharak (GVK) server: a third-person ship camera for planets that can look up at aircraft without jamming under the hull (hub issue GV-Server-Mods/GVK-Settings#791). Prototype; the owner decides after an in-game test whether to keep it, publish it to PluginHub, or take the mod route.
+Pulsar client plugin for the GV: Deserts of Kharak (GVK) server: a third-person ship camera for planets that can look up at aircraft without jamming under the hull (hub issue GV-Server-Mods/GVK-Settings#791). Shown in Pulsar as "Rover Camera"; being released on PluginHub (owner, 2026-12-06), with in-game checks in the GVK wiki's Season 11 test runbook, Session K.
 
 ## Agent skills
 
