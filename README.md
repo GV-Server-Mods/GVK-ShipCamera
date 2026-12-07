@@ -1,2 +1,81 @@
-# GVK-ShipCamera
-Pulsar client plugin: ship camera that can look up at aircraft without jamming under the hull (GVK hub #791)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="Docs/design/artwork/banner-dark.png">
+  <img alt="SE Rover Camera, a Pulsar plugin: third-person ship camera that looks up past your hull, not into it." src="Docs/design/artwork/banner-light.png">
+</picture>
+
+# Rover Camera
+Pulsar client plugin: ship camera that can look up at aircraft without jamming under the hull (GVK hub #791). It works in any cockpit, rovers and aircraft alike, and in space. The repository and code keep the name GVK-ShipCamera.
+
+Made for the GV: Deserts of Kharak server, and works on any server. The vanilla third-person camera orbits the cockpit, and when the ground blocks that orbit it pulls in under the hull. This plugin replaces that camera while you pilot a cockpit in third person.
+
+## What it does
+
+- **Up is opposite gravity on planets, and the ship's up in space.** Between 0.05 g and 0.25 g up turns smoothly from one to the other, so crossing the gravity edge has no jump; in space the camera rolls with the ship, as vanilla does. The camera orbits a pivot above your grid's centre of mass, set as a proportion of the way to the top of the grid (subgrids included): 100%, the top, by default. The top is the roof as the cockpit sees it, so rolling a wide plane or pitching a long ship doesn't move the pivot. The camera stays level when the hull pitches or rolls.
+- **Looking up**, the camera swings down around the pivot. High in the air it keeps going, under the hull if you look far enough up. The view tilts further than the camera swings (look-up framing), so your grid sits low on screen and you look past it, not at its belly.
+- **The ground is a floor, and so is a deck.** Near the ground the camera stops at the ground plus a margin, measured from the terrain under it or whatever lies straight below the camera (a carrier deck, rock, dug terrain; your own grids don't count, and in space "below" is the ship's down), and holds there while only the view tilts up: you see the sky, not your hull. The look-up blend angle sets how gently it eases into that stop. It never climbs back up or slides in under the hull. Other grids and rock walls pull the camera in, as in vanilla. Grids docked by connector or locked by landing gear don't, unless they are static (a base or station) or, with **Only pass through smaller attached grids** on (the default), larger than your vehicle, such as a carrier you are parked on (its turrets and doors count as part of it). Ships docked at the same station as you aren't attached to you, so they still block. Attached grids also stay out of the orbit's size.
+- **Optional position lag; the view never lags.** Off by default. When set, the lag runs with the ship, so a fast ship isn't trailed.
+- **Alt + scroll zooms**, in multiples of the grid's size, so a rover and a carrier both frame well. The scroll wheel alone stays with WeaponCore, which cycles targets with it.
+- **Vanilla elsewhere:** in first person, at turret controls and in camera blocks.
+- **Other plugins:** No Forced Camera Zoom changes the same vanilla camera, so it has no effect while this camera drives a cockpit; it still works everywhere else.
+
+The cockpit stays the game's camera controller, so WeaponCore's reticle, click-to-target and manual turret aim keep working and aim where the camera looks.
+
+## Mouse modes
+
+Press **`/`** while piloting to switch modes. A note on screen shows the new mode. A seat that isn't flying the ship (a passenger seat, or a cockpit while another one has control) always uses mouse on camera, since its mouse can't steer; your chosen mode is kept for when you fly.
+
+| Mode | Mouse | Camera |
+|---|---|---|
+| Free look on Alt (default) | Flies the ship relative to the camera: left and right turn about the camera's up (gravity's up on planets), up and down pitch about the camera's right, even when the hull is rolled or upside down. Hold Alt to aim the camera instead. | Follows the hull's heading; while Alt is held its heading is fixed in the world. |
+| Mouse on camera | Only aims the camera. The plugin keeps it from the gyros, so this works with gyros on. Keys and gamepad still rotate the ship. | Heading fixed in the world: turning the hull doesn't swing it. |
+
+Free look on Alt follows the hull because the mouse steers the hull there; mouse on camera stays world-fixed (owner, 2026-12-06). Camera-relative steering can be turned off in Settings; keys and gamepad always steer in the hull's own axes.
+
+`/` is unbound in vanilla and in WeaponCore, which uses Alt, Ctrl, Shift, R, Middle mouse, NumPad0, Decimal and Page Up/Down. Rebind it with **Mouse mode key** in Settings.
+
+## Tuning
+
+Open Pulsar's plugin list, select **Rover Camera** and click **Settings**. **Reset to defaults** at the bottom puts every setting back. **Return to center** (on by default) swings the camera back behind the ship when you release Alt; off, the camera keeps the angle you left it at and turns with the ship. Every number lives in `ClientPlugin/Config.cs`:
+
+Each setting's tooltip in game says what raising and lowering it does.
+
+| Setting | Default | Higher | Lower |
+|---|---|---|---|
+| Pivot level | 100% | camera looks down on your vehicle; 150% is half its height above the roof | camera level with your vehicle; 0% is the centre of mass |
+| Ground floor | 2.5 m | camera stays clear of rocks and bumps | camera looks up from closer to the ground |
+| Look down limit | -60° | | look further down, to -89° |
+| Look up limit | 85° | look further up, to 89° | |
+| Look-up blend | 30° (the maximum) | smoother change as the view tilts past level and as the camera settles on the ground floor | sharper; 0° turns a sudden corner |
+| Look-up framing | 20° | looking up, your vehicle sits lower on screen | your vehicle stays nearer the middle; 0° is centred |
+| Position lag | 0 s | looser, floatier follow | tighter; 0 is locked to your vehicle (off by default: lag caused motion sickness) |
+| Ellipse shape | 50% | camera closer at the sides of a long vehicle (World of Warships style); 100% follows its proportions | rounder orbit; 0% is a circle |
+| Closest zoom | 1.5x | | Alt+scroll zooms in closer |
+| Farthest zoom | 8x | Alt+scroll zooms out farther | |
+| Chase angle | -15° | free look on Alt: camera level with your vehicle; above 0° it looks up | camera higher, looking down on your vehicle |
+
+## Build
+
+Needs Space Engineers, the .NET 10 SDK and the .NET Framework 4.8.1 Developer Pack ([client plugin template](https://github.com/CometWorks/client-plugin-template) prerequisites).
+
+```
+dotnet build ClientPlugin/ClientPlugin.csproj -c Release
+dotnet test Tests/GvkShipCamera.Tests.csproj
+```
+
+With only the .NET 9 SDK, build the Legacy (net48) target alone: add `-p:TargetFrameworks=net48 -p:LangVersion=13`.
+
+The game folder is found from Steam. To set it by hand, create `Directory.Build.props.user` (not committed) with the first `PropertyGroup` of `Directory.Build.props` and your `Bin64` path.
+
+## Load it locally in Pulsar
+
+Pulsar compiles the plugin from this folder, as it does for players.
+
+1. Start Pulsar with `-sources` (for example a shortcut to `%AppData%\Pulsar\Legacy.exe -sources`) and click **Sources**.
+2. Under Plugins click **Add Development Folder**, pick this repository's folder and select `GvkShipCamera.xml`.
+3. Enable the new entry in the plugin list, set it to Release in its settings and restart the game.
+
+Pulsar's log is `%AppData%\Pulsar\Legacy\info.log`; compile errors show there.
+
+## Bugs and license
+
+Report bugs in this repository's [issues](https://github.com/GV-Server-Mods/GVK-ShipCamera/issues). The plugin is under the [MIT License](LICENSE).

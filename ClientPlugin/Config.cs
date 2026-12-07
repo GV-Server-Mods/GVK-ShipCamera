@@ -1,0 +1,229 @@
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using ClientPlugin.Settings;
+using ClientPlugin.Settings.Elements;
+using ClientPlugin.Settings.Tools;
+using VRage.Input;
+using VRageMath;
+
+namespace ClientPlugin;
+
+public enum MouseMode
+{
+    FreeLookOnAlt,
+    MouseOnCamera,
+}
+
+public class Config : INotifyPropertyChanged
+{
+    #region Options
+
+    // All tuning numbers live here. Defaults follow hub issue #791; tune them in game from the
+    // Pulsar plugin config dialog.
+    private bool enabled = true;
+    private MouseMode mode = MouseMode.FreeLookOnAlt;
+    private bool cameraRelativeSteering = true;
+    private bool returnToCenter = true;
+    private bool attachedSizeLimit = true;
+
+    // "/" is bound to nothing in vanilla Space Engineers or in WeaponCore.
+    private Binding switchKey = new Binding(MyKeys.OemQuestion);
+    private float pivotLevel = 100f;
+    private float groundFloor = 2.5f;
+    private float pitchMin = -60f;
+    private float pitchMax = 85f;
+    // Owner, 2026-12-06: the gentlest blend, the slider's maximum.
+    private float lookUpBlend = 30f;
+    private float lookUpFraming = 20f;
+    // Owner, 2026-12-06: any lag caused motion sickness, so it starts off.
+    private float positionLag = 0f;
+    // Owner, 2026-12-06: 50% felt best; 0% is the old circle, so it needs no on/off toggle.
+    private float ellipseShape = 50f;
+    private float zoomMin = 1.5f;
+    private float zoomMax = 8f;
+    private float chasePitch = -15f;
+
+    #endregion
+
+    #region User interface
+
+    public readonly string Title = "Rover Camera";
+
+    [Separator("Camera")]
+    [Checkbox(description: "On: this camera replaces the vanilla third-person camera\nin any cockpit, on planets and in space.\nOff: the vanilla camera")]
+    public bool Enabled
+    {
+        get => enabled;
+        set => SetField(ref enabled, value);
+    }
+
+    [Dropdown(label: "Mouse mode", description: "Free look on Alt: the mouse flies the ship;\nhold Alt to look around.\nMouse on camera: the mouse only moves the camera,\nand keys or a gamepad fly the ship.\nPassenger seats always use mouse on camera")]
+    public MouseMode Mode
+    {
+        get => mode;
+        set => SetField(ref mode, value);
+    }
+
+    [Checkbox(label: "Camera-relative steering", description: "Free look on Alt.\nOn: the mouse turns the ship the way the camera sees it,\nso mouse up still raises the nose on screen\nwhen you fly upside down.\nOff: the mouse turns the ship in its own axes, as in vanilla")]
+    public bool CameraRelativeSteering
+    {
+        get => cameraRelativeSteering;
+        set => SetField(ref cameraRelativeSteering, value);
+    }
+
+    [Checkbox(description: "Free look on Alt.\nOn: releasing Alt swings the camera back behind the ship.\nOff: the camera keeps the angle you left it at\nand turns with the ship")]
+    public bool ReturnToCenter
+    {
+        get => returnToCenter;
+        set => SetField(ref returnToCenter, value);
+    }
+
+    [Checkbox(label: "Only pass through smaller attached grids", description: "The camera passes through grids docked to your vehicle\nby connector or landing gear.\nOn: only grids smaller than your vehicle,\nso a carrier you're parked on still blocks it.\nOff: all of them.\nStations and other static grids always block it")]
+    public bool AttachedSizeLimit
+    {
+        get => attachedSizeLimit;
+        set => SetField(ref attachedSizeLimit, value);
+    }
+
+    [Keybind(label: "Mouse mode key", description: "Switches the mouse mode while you sit in a cockpit")]
+    public Binding SwitchKey
+    {
+        get => switchKey;
+        set => SetField(ref switchKey, value);
+    }
+
+    [Separator("Tuning")]
+    [Slider(0f, 150f, 5f, description: "Height of the point the camera circles:\n0% is the centre of mass, 100% the roof,\n150% half your vehicle's height above the roof.\nHigher lifts the camera to look down on your vehicle;\nlower brings it level with it", unit: "%")]
+    public float PivotLevel
+    {
+        get => pivotLevel;
+        set => SetField(ref pivotLevel, value);
+    }
+
+    [Slider(0.5f, 6f, 0.1f, description: "The lowest the camera goes above the ground or a deck;\nwhen you look up, it stops here and only the view tilts.\nRaise it if the camera scrapes rocks and bumps;\nlower it to look up from closer to the ground", unit: "m")]
+    public float GroundFloor
+    {
+        get => groundFloor;
+        set => SetField(ref groundFloor, value);
+    }
+
+    [Slider(-89f, 0f, 1f, label: "Look down limit", description: "How far down you can look.\nLower lets you look further down,\nto nearly straight down at -89°.\n0° stops at level", unit: "°")]
+    public float PitchMin
+    {
+        get => pitchMin;
+        set => SetField(ref pitchMin, value);
+    }
+
+    [Slider(0f, 89f, 1f, label: "Look up limit", description: "How far up you can look.\nHigher lets you look further up,\nto nearly straight up at 89°.\n0° stops at level", unit: "°")]
+    public float PitchMax
+    {
+        get => pitchMax;
+        set => SetField(ref pitchMax, value);
+    }
+
+    [Slider(0f, 30f, 1f, label: "Look-up blend", description: "How gradually the camera's motion changes\nas you tilt the view up past level\nand as it settles onto the ground floor.\nHigher is smoother; lower is sharper,\nand 0° turns a sudden corner", unit: "°")]
+    public float LookUpBlend
+    {
+        get => lookUpBlend;
+        set => SetField(ref lookUpBlend, value);
+    }
+
+    [Slider(0f, 35f, 1f, label: "Look-up framing", description: "When you look up, the view tilts up to this much more\nthan the camera swings, so you see past your vehicle\ninstead of at its belly.\nHigher drops your vehicle further down the screen;\n0° keeps it in the middle", unit: "°")]
+    public float LookUpFraming
+    {
+        get => lookUpFraming;
+        set => SetField(ref lookUpFraming, value);
+    }
+
+    [Slider(0f, 1f, 0.01f, description: "How long the camera takes to catch up\nwhen your vehicle speeds up, slows or turns.\nHigher gives a looser, floatier follow;\n0 keeps the camera locked to your vehicle.\nWhere the camera looks never lags", unit: "s")]
+    public float PositionLag
+    {
+        get => positionLag;
+        set => SetField(ref positionLag, value);
+    }
+
+    [Slider(0f, 100f, 5f, description: "Stretches the camera's circle around a long vehicle\ninto an oval; the distance behind and ahead stays the same.\nHigher brings the camera closer at the sides,\nup to your vehicle's own proportions at 100%.\n0% is a plain circle", unit: "%")]
+    public float EllipseShape
+    {
+        get => ellipseShape;
+        set => SetField(ref ellipseShape, value);
+    }
+
+    [Slider(0.5f, 5f, 0.1f, label: "Closest zoom", description: "How close Alt+scroll can zoom in,\nin multiples of your vehicle's size.\nLower lets you zoom in closer", unit: "x")]
+    public float ZoomMin
+    {
+        get => zoomMin;
+        set => SetField(ref zoomMin, value);
+    }
+
+    [Slider(2f, 20f, 0.5f, label: "Farthest zoom", description: "How far Alt+scroll can zoom out,\nin multiples of your vehicle's size.\nHigher lets you zoom out farther", unit: "x")]
+    public float ZoomMax
+    {
+        get => zoomMax;
+        set => SetField(ref zoomMax, value);
+    }
+
+    [Slider(-45f, 15f, 1f, label: "Chase angle", description: "Free look on Alt: the view's angle to your vehicle's nose\nwhile the camera follows behind.\nLower lifts the camera to look down on your vehicle;\nhigher brings it level, and above 0° it looks up", unit: "°")]
+    public float ChasePitch
+    {
+        get => chasePitch;
+        set => SetField(ref chasePitch, value);
+    }
+
+    // Keeps every slider value inside its slider's range, so a hand-edited config file can't push the
+    // camera beyond what the dialog allows (for example the pivot far above the grid).
+    public void ClampToSliders()
+    {
+        var defaults = new Config();
+        foreach (var property in typeof(Config).GetProperties())
+        {
+            if (property.PropertyType != typeof(float) || !(property.GetCustomAttributes(typeof(SliderAttribute), false) is SliderAttribute[] { Length: 1 } sliders))
+                continue;
+
+            // Clamp passes NaN through (a hand-edited file), and NaN would break every camera matrix.
+            var value = (float)property.GetValue(this);
+            property.SetValue(this, float.IsNaN(value) ? property.GetValue(defaults) : MathHelper.Clamp(value, sliders[0].Min, sliders[0].Max));
+        }
+    }
+
+    // The settings generator binds buttons to static methods.
+    [Button("Reset to defaults", "Puts every setting back to its default, the mouse mode and key included")]
+    public static void ResetToDefaults()
+    {
+        var defaults = new Config();
+        foreach (var property in typeof(Config).GetProperties())
+        {
+            if (property.CanRead && property.CanWrite)
+                property.SetValue(Current, property.GetValue(defaults));
+        }
+
+        ConfigStorage.Save(Current);
+        Plugin.Instance?.RefreshSettingsDialog();
+    }
+
+    #endregion
+
+    #region Property change notification boilerplate
+
+    public static readonly Config Default = new Config();
+    public static readonly Config Current = ConfigStorage.Load();
+
+    public event PropertyChangedEventHandler PropertyChanged;
+
+    protected virtual void OnPropertyChanged(string propertyName)
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    }
+
+    private bool SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value))
+            return false;
+        field = value;
+        OnPropertyChanged(propertyName);
+        return true;
+    }
+
+    #endregion
+}

@@ -1,0 +1,125 @@
+using System;
+using System.Diagnostics.CodeAnalysis;
+using HarmonyLib;
+using Sandbox.Engine.Utils;
+using Sandbox.Game.Entities;
+using Sandbox.Game.Gui;
+using VRage.Input;
+using VRage.Utils;
+using VRageMath;
+
+namespace ClientPlugin.Patches;
+
+[HarmonyPatch(typeof(MyThirdPersonSpectator))]
+[SuppressMessage("ReSharper", "UnusedType.Global")]
+[SuppressMessage("ReSharper", "UnusedMember.Global")]
+public static class MyThirdPersonSpectatorPatch
+{
+    private static bool failed;
+
+    // The first error (for example a game update renamed a field the camera writes) turns the camera
+    // off until the game restarts and logs once, instead of throwing every frame.
+    [HarmonyPrefix]
+    [HarmonyPatch(nameof(MyThirdPersonSpectator.Update))]
+    public static bool UpdatePrefix(MyThirdPersonSpectator __instance)
+    {
+        if (failed)
+            return true;
+
+        try
+        {
+            return !ShipCamera.Tick(__instance);
+        }
+        catch (Exception e)
+        {
+            failed = true;
+            ShipCamera.Reset();
+            MyLog.Default.Error($"{Plugin.Name}: camera turned off after an error: {e}");
+            return true;
+        }
+    }
+
+    // Alt + scroll wheel zooms by grid size instead of the vanilla distance. Without Alt the wheel is
+    // left to WeaponCore, which cycles targets with it unless Alt, Ctrl or Shift is held.
+    [HarmonyPrefix]
+    [HarmonyPatch(nameof(MyThirdPersonSpectator.UpdateZoom))]
+    public static bool UpdateZoomPrefix()
+    {
+        if (!(Sandbox.Game.World.MySession.Static?.ControlledEntity is MyShipController controller) || !ShipCamera.IsDriving(controller))
+            return true;
+
+        if (MyInput.Static.IsAnyAltKeyPressed())
+            ShipCamera.AddZoom(MyInput.Static.DeltaMouseScrollWheelValue());
+        return false;
+    }
+}
+
+[HarmonyPatch(typeof(MyCockpit))]
+[SuppressMessage("ReSharper", "UnusedType.Global")]
+[SuppressMessage("ReSharper", "UnusedMember.Global")]
+public static class MyCockpitPatch
+{
+    // Look-around (Alt) turns this camera instead of the cockpit's head angles.
+    [HarmonyPrefix]
+    [HarmonyPatch(nameof(MyCockpit.Rotate))]
+    public static bool RotatePrefix(MyCockpit __instance, Vector2 rotationIndicator)
+    {
+        if (!ShipCamera.IsDriving(__instance))
+            return true;
+
+        ShipCamera.AddLook(rotationIndicator);
+        return false;
+    }
+}
+
+[HarmonyPatch(typeof(MyShipController))]
+[SuppressMessage("ReSharper", "UnusedType.Global")]
+[SuppressMessage("ReSharper", "UnusedMember.Global")]
+public static class MyShipControllerPatch
+{
+    // Mouse on camera: the mouse part of the rotation goes to the camera, never to the gyros.
+    // Free look on Alt: the mouse part steers relative to the camera, not the hull.
+    // Keys and gamepad still rotate the ship in its own axes.
+    // A cockpit that is not flying the grid (passenger seat, non-main cockpit) stores the input in a
+    // sync value whose change event calls MoveAndRotate again (MyShipController.ClientStateOnValueChanged).
+    // Changing the input again on that nested call never settles and overflows the stack, so the
+    // input is changed only on the outer call.
+    // Runs after other plugins' prefixes. When the game (cutscenes, the black-screen fade) or another
+    // plugin (TargetView's painter key) has already taken the mouse out, the input is left alone.
+    private static bool inMoveAndRotate;
+
+    [HarmonyPrefix]
+    [HarmonyPriority(Priority.Last)]
+    [HarmonyPatch(nameof(MyShipController.MoveAndRotate), typeof(Vector3), typeof(Vector2), typeof(float))]
+    public static void MoveAndRotatePrefix(MyShipController __instance, ref Vector2 rotationIndicator, ref float rollIndicator, out bool __state)
+    {
+        __state = false;
+        if (inMoveAndRotate || MyGuiScreenGamePlay.DisableInput || !ShipCamera.IsDriving(__instance) || MyInput.Static.IsLookAround())
+            return;
+
+        var mouse = new Vector2(MyInput.Static.GetMouseYForGamePlayF(), MyInput.Static.GetMouseXForGamePlayF()) * ShipCamera.MouseToIndicator;
+        if (rotationIndicator == Vector2.Zero && mouse != Vector2.Zero)
+            return;
+
+        __state = inMoveAndRotate = true;
+        if (ShipCamera.Mode == MouseMode.MouseOnCamera)
+        {
+            rotationIndicator -= mouse;
+            ShipCamera.AddLook(mouse);
+        }
+        else if (Config.Current.CameraRelativeSteering && mouse != Vector2.Zero && ShipCamera.IsFlying(__instance))
+        {
+            ShipCamera.SteerFromCamera(mouse, out var rotation, out var roll);
+            rotationIndicator += rotation - mouse;
+            rollIndicator += roll;
+        }
+    }
+
+    [HarmonyFinalizer]
+    [HarmonyPatch(nameof(MyShipController.MoveAndRotate), typeof(Vector3), typeof(Vector2), typeof(float))]
+    public static void MoveAndRotateFinalizer(bool __state)
+    {
+        if (__state)
+            inMoveAndRotate = false;
+    }
+}
