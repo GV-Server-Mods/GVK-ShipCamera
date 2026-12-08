@@ -201,6 +201,17 @@ public static class CameraMath
     public static float PitchOf(Vector3D direction, Vector3D up) =>
         MathHelper.ToDegrees((float)Math.Asin(MathHelper.Clamp(Vector3D.Dot(direction, up), -1.0, 1.0)));
 
+    // The orientation the HUD's artificial horizon reads while this camera drives. The game tilts the line
+    // by the Right and Up rows and moves it from the ship's crosshair by Forward·up x 0.45 x viewport height
+    // in third person (MyGuiScreenHudSpace.DrawArtificialHorizonAndAltitude). Right and Up are the view's,
+    // so the line lies level when the view doesn't roll; Forward is the hull's, so the line moves with the
+    // vehicle's pitch by the game's own rule and sits on the crosshair when the nose is level, as in vanilla.
+    public static MatrixD HorizonMatrix(MatrixD view, Vector3D hullForward)
+    {
+        view.Forward = hullForward;
+        return view;
+    }
+
     // Fraction of the remaining distance to close this frame for a lag time constant.
     public static float Follow(float dt, float lagSeconds) =>
         lagSeconds <= 0f ? 1f : 1f - (float)Math.Exp(-dt / lagSeconds);

@@ -190,46 +190,17 @@ internal static class ShipCamera
 
     // The HUD's artificial horizon reads the cockpit's orientation: its tilt from Right and Up, its
     // height from Forward. While this camera drives, the tilt comes from the camera, so the line lies
-    // level like the real horizon (owner, 2026-12-06: it rolled opposite to the vehicle), and Forward is
-    // the nose flattened level, so the game adds no height: HorizonAnchor already puts the line there.
+    // level like the real horizon (owner, 2026-12-06: it rolled opposite to the vehicle), and the height
+    // stays the hull's, so the line moves with the vehicle's pitch from the ship's crosshair exactly as
+    // vanilla's does (owner, 2026-12-07). Applies only while IsDriving: in first person vanilla skips
+    // MyThirdPersonSpectator.Update (MySession.Update), so Release never runs and cockpit stays set
+    // (Viktor Ferenczi's PluginHub review, 2026-12-07).
     public static MatrixD HorizonMatrix(MyEntity entity)
     {
-        if (cockpit == null || entity != cockpit || MySector.MainCamera == null)
+        if (entity != cockpit || !IsDriving(cockpit) || MySector.MainCamera == null)
             return entity.WorldMatrix;
 
-        var matrix = MySector.MainCamera.WorldMatrix;
-        matrix.Forward = LevelPoint(out var level, out _) ? level : cockpit.WorldMatrix.Forward;
-        return matrix;
-    }
-
-    // The HUD hangs the artificial horizon and altitude off the ship's crosshair (where the nose points)
-    // and moves the line from there by a fixed scale of the nose's pitch. Behind the trailing chase
-    // camera that scale doesn't match what the camera sees, so the line ran away from the crosshair and
-    // came back (owner, 2026-12-06). While this camera drives, the line goes where the camera sees the
-    // level point 1000 m ahead (the distance the game puts the crosshair at), with no pitch offset:
-    // the crosshair touches the line exactly when the nose is level.
-    public static Vector2 HorizonAnchor(MyHudCrosshair crosshair) =>
-        cockpit != null && LevelPoint(out _, out var screen) ? screen : crosshair.Position;
-
-    // The nose's heading flattened level, and where the camera sees the point 1000 m along it.
-    private static bool LevelPoint(out Vector3D level, out Vector2 screen)
-    {
-        screen = Vector2.Zero;
-        var position = cockpit.PositionComp.GetPosition();
-        var up = -(Vector3D)MyGravityProviderSystem.CalculateNaturalGravityInPoint(position);
-        level = cockpit.WorldMatrix.Forward;
-        if (up.LengthSquared() < 1e-6)
-            return false;
-
-        up.Normalize();
-        level -= up * level.Dot(up);
-        if (level.LengthSquared() < 1e-4)
-            level = MySector.MainCamera.WorldMatrix.Forward - up * MySector.MainCamera.WorldMatrix.Forward.Dot(up);
-        if (level.LengthSquared() < 1e-6)
-            return false;
-
-        level.Normalize();
-        return MyHudCrosshair.GetProjectedVector(position + 1000.0 * level, ref screen);
+        return CameraMath.HorizonMatrix(MySector.MainCamera.WorldMatrix, cockpit.WorldMatrix.Forward);
     }
 
     // Drops every grid reference, so a closed world's grids aren't kept alive after it unloads.

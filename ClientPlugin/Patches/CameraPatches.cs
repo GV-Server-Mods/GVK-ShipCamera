@@ -14,9 +14,9 @@ using VRageMath;
 
 namespace ClientPlugin.Patches;
 
-// The HUD's artificial horizon takes the cockpit's orientation from its WorldMatrix and its anchor from
-// the crosshair's Position; while this camera drives, ShipCamera.HorizonMatrix and HorizonAnchor hand it
-// replacements. If a game update renames the method, the patch is skipped and the plugin still loads.
+// The HUD's artificial horizon takes the cockpit's orientation from its WorldMatrix; while this camera
+// drives, ShipCamera.HorizonMatrix hands it a replacement. If a game update renames the method, the patch
+// is skipped and the plugin still loads.
 [HarmonyPatch]
 [SuppressMessage("ReSharper", "UnusedType.Global")]
 [SuppressMessage("ReSharper", "UnusedMember.Global")]
@@ -24,10 +24,9 @@ public static class HorizonPatch
 {
     private static readonly MethodBase Target = AccessTools.Method(typeof(MyGuiScreenHudSpace), "DrawArtificialHorizonAndAltitude");
     private static readonly MethodInfo WorldMatrix = AccessTools.PropertyGetter(typeof(MyEntity), nameof(MyEntity.WorldMatrix));
-    private static readonly MethodInfo CrosshairPosition = AccessTools.PropertyGetter(typeof(MyHudCrosshair), nameof(MyHudCrosshair.Position));
 
     [HarmonyPrepare]
-    public static bool Prepare() => Target != null && WorldMatrix != null && CrosshairPosition != null;
+    public static bool Prepare() => Target != null && WorldMatrix != null;
 
     [HarmonyTargetMethod]
     public static MethodBase TargetMethod() => Target;
@@ -36,18 +35,12 @@ public static class HorizonPatch
     public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
         var horizonMatrix = AccessTools.Method(typeof(ShipCamera), nameof(ShipCamera.HorizonMatrix));
-        var horizonAnchor = AccessTools.Method(typeof(ShipCamera), nameof(ShipCamera.HorizonAnchor));
         foreach (var instruction in instructions)
         {
             if (instruction.Calls(WorldMatrix))
             {
                 instruction.opcode = OpCodes.Call;
                 instruction.operand = horizonMatrix;
-            }
-            else if (instruction.Calls(CrosshairPosition))
-            {
-                instruction.opcode = OpCodes.Call;
-                instruction.operand = horizonAnchor;
             }
 
             yield return instruction;
