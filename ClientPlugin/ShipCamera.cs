@@ -192,9 +192,11 @@ internal static class ShipCamera
     // height from Forward. While this camera drives, the tilt comes from the camera, so the line lies
     // level like the real horizon (owner, 2026-12-06: it rolled opposite to the vehicle), and Forward is
     // the nose flattened level, so the game adds no height: HorizonAnchor already puts the line there.
+    // Both overrides apply only while IsDriving: in first person vanilla skips MyThirdPersonSpectator.Update
+    // (MySession.Update), so Release never runs and cockpit stays set (Viktor Ferenczi's PluginHub review, 2026-12-07).
     public static MatrixD HorizonMatrix(MyEntity entity)
     {
-        if (cockpit == null || entity != cockpit || MySector.MainCamera == null)
+        if (entity != cockpit || !IsDriving(cockpit) || MySector.MainCamera == null)
             return entity.WorldMatrix;
 
         var matrix = MySector.MainCamera.WorldMatrix;
@@ -209,7 +211,7 @@ internal static class ShipCamera
     // level point 1000 m ahead (the distance the game puts the crosshair at), with no pitch offset:
     // the crosshair touches the line exactly when the nose is level.
     public static Vector2 HorizonAnchor(MyHudCrosshair crosshair) =>
-        cockpit != null && LevelPoint(out _, out var screen) ? screen : crosshair.Position;
+        IsDriving(cockpit) && LevelPoint(out _, out var screen) ? screen : crosshair.Position;
 
     // The nose's heading flattened level, and where the camera sees the point 1000 m along it.
     private static bool LevelPoint(out Vector3D level, out Vector2 screen)
