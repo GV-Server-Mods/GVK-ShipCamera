@@ -211,7 +211,7 @@ internal static class ShipCamera
     // off the middle of the view instead, which is where the crosshair sits when the camera looks along
     // the nose, as in vanilla. Same space as MyHudCrosshair.Position: x 0..1, y 0..HUD height.
     public static Vector2 HorizonAnchor(MyHudCrosshair crosshair) =>
-        IsDriving(cockpit) ? new Vector2(0.5f, Sandbox.Graphics.MyGuiManager.GetHudSize().Y * 0.5f) : crosshair.Position;
+        IsDriving(cockpit) ? CameraMath.HorizonAnchor(Sandbox.Graphics.MyGuiManager.GetHudSize().Y) : crosshair.Position;
 
     // Drops every grid reference, so a closed world's grids aren't kept alive after it unloads.
     public static void Reset()

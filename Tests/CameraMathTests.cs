@@ -397,6 +397,32 @@ public class CameraMathTests
     public void ZoomStaysInRange(float zoom, int notches, float expected) =>
         Assert.Equal(expected, CameraMath.Zoom(zoom, notches * CameraMath.WheelNotch, 1.5f, 8f), 5);
 
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(0.5625f)]
+    [InlineData(0.4219f)]
+    public void HorizonAnchorIsTheMiddleOfTheView(float hudHeight)
+    {
+        var anchor = CameraMath.HorizonAnchor(hudHeight);
+        Assert.Equal(0.5f, anchor.X);
+        Assert.Equal(hudHeight / 2f, anchor.Y, 5);
+    }
+
+    // The game moves the line by sin(pitch) x 0.45 x viewport height from the anchor; the camera's
+    // pitch is the angle of its forward above gravity's level, which PitchOf gives.
+    [Theory]
+    [InlineData(0f, 0f)]
+    [InlineData(30f, 0.5f)]
+    [InlineData(-30f, -0.5f)]
+    [InlineData(90f, 1f)]
+    [InlineData(-90f, -1f)]
+    public void ViewPitchGivesTheGamesHorizonHeight(float pitch, float expectedSine)
+    {
+        var look = CameraMath.Direction(Forward, Up, pitch);
+        Assert.Equal(expectedSine, Vector3D.Dot(look, Up), 5);
+        Assert.Equal(pitch, CameraMath.PitchOf(look, Up), 3);
+    }
+
     [Fact]
     public void NoLagSnaps() => Assert.Equal(1f, CameraMath.Follow(1f / 60f, 0f));
 

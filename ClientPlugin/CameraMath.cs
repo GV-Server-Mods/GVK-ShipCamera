@@ -201,6 +201,11 @@ public static class CameraMath
     public static float PitchOf(Vector3D direction, Vector3D up) =>
         MathHelper.ToDegrees((float)Math.Asin(MathHelper.Clamp(Vector3D.Dot(direction, up), -1.0, 1.0)));
 
+    // The middle of the view in the HUD crosshair's space (MyHudCrosshair.GetProjectedVector: x 0..1, y 0..HUD
+    // height), where the HUD horizon hangs while this camera drives. The game then moves the line by
+    // sin(pitch) x 0.45 x viewport height (third person), so the line stays within 0.45 of the height from here.
+    public static Vector2 HorizonAnchor(float hudHeight) => new Vector2(0.5f, hudHeight * 0.5f);
+
     // Fraction of the remaining distance to close this frame for a lag time constant.
     public static float Follow(float dt, float lagSeconds) =>
         lagSeconds <= 0f ? 1f : 1f - (float)Math.Exp(-dt / lagSeconds);
