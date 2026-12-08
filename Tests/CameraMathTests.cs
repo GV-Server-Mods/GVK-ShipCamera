@@ -397,30 +397,53 @@ public class CameraMathTests
     public void ZoomStaysInRange(float zoom, int notches, float expected) =>
         Assert.Equal(expected, CameraMath.Zoom(zoom, notches * CameraMath.WheelNotch, 1.5f, 8f), 5);
 
-    [Theory]
-    [InlineData(1f)]
-    [InlineData(0.5625f)]
-    [InlineData(0.4219f)]
-    public void HorizonAnchorIsTheMiddleOfTheView(float hudHeight)
+    // The camera's world matrix: looking along heading at a pitch, with no roll against gravity.
+    private static MatrixD View(float pitchDeg)
     {
-        var anchor = CameraMath.HorizonAnchor(hudHeight);
-        Assert.Equal(0.5f, anchor.X);
-        Assert.Equal(hudHeight / 2f, anchor.Y, 5);
+        var look = CameraMath.Direction(Forward, Up, pitchDeg);
+        return MatrixD.CreateWorld(Vector3D.Zero, look, Vector3D.Normalize(Up - look * Vector3D.Dot(Up, look)));
     }
 
-    // The game moves the line by sin(pitch) x 0.45 x viewport height from the anchor; the camera's
-    // pitch is the angle of its forward above gravity's level, which PitchOf gives.
+    // MyGuiScreenHudSpace.DrawArtificialHorizonAndAltitude: the line's angle on screen, PI/2 when level.
+    private static double HorizonTilt(MatrixD m) => Math.Atan2(Vector3D.Dot(m.Up, Up), Vector3D.Dot(m.Right, Up));
+
+    // The same method's drop from the crosshair, as a share of 0.45 x viewport height (third person).
+    private static double HorizonDrop(MatrixD m) => Vector3D.Dot(m.Forward, Up);
+
+    // Owner, 2026-12-07: the line moves with the vehicle's pitch as vanilla's does, whatever the camera does.
     [Theory]
-    [InlineData(0f, 0f)]
-    [InlineData(30f, 0.5f)]
-    [InlineData(-30f, -0.5f)]
-    [InlineData(90f, 1f)]
-    [InlineData(-90f, -1f)]
-    public void ViewPitchGivesTheGamesHorizonHeight(float pitch, float expectedSine)
+    [InlineData(0f, -15f, 0.0)]
+    [InlineData(0f, 60f, 0.0)]
+    [InlineData(0f, -60f, 0.0)]
+    [InlineData(30f, -15f, 0.5)]
+    [InlineData(30f, 80f, 0.5)]
+    [InlineData(-30f, 10f, -0.5)]
+    [InlineData(90f, 0f, 1.0)]
+    [InlineData(-90f, 45f, -1.0)]
+    public void HorizonDropFollowsTheHullsPitch(float hullPitch, float viewPitch, double expected)
     {
-        var look = CameraMath.Direction(Forward, Up, pitch);
-        Assert.Equal(expectedSine, Vector3D.Dot(look, Up), 5);
-        Assert.Equal(pitch, CameraMath.PitchOf(look, Up), 3);
+        var hullForward = CameraMath.Direction(Forward, Up, hullPitch);
+        Assert.Equal(expected, HorizonDrop(CameraMath.HorizonMatrix(View(viewPitch), hullForward)), 5);
+    }
+
+    // With the nose level the drop is zero, so the line sits on the crosshair, where vanilla's does.
+    [Fact]
+    public void LevelNosePutsTheHorizonOnTheCrosshair()
+    {
+        var hullForward = CameraMath.Yaw(Forward, Up, 40f);
+        Assert.Equal(0.0, HorizonDrop(CameraMath.HorizonMatrix(View(-15f), hullForward)), 6);
+    }
+
+    // The tilt comes from the view, so the line stays level however the hull rolls or pitches (K24).
+    [Theory]
+    [InlineData(0f, -15f)]
+    [InlineData(45f, 60f)]
+    [InlineData(-70f, -40f)]
+    [InlineData(85f, 85f)]
+    public void HorizonStaysLevelWhateverTheHullDoes(float hullPitch, float viewPitch)
+    {
+        var hullForward = CameraMath.Direction(CameraMath.Yaw(Forward, Up, 25f), Up, hullPitch);
+        Assert.Equal(Math.PI / 2, HorizonTilt(CameraMath.HorizonMatrix(View(viewPitch), hullForward)), 5);
     }
 
     [Fact]

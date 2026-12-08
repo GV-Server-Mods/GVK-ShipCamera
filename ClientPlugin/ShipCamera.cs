@@ -189,13 +189,10 @@ internal static class ShipCamera
     }
 
     // The HUD's artificial horizon reads the cockpit's orientation: its tilt from Right and Up, its
-    // height from Forward (the game moves the line by sin(pitch) x 0.45 x screen height, down when the
-    // nose is up, and the line's anchor is the crosshair). While this camera drives, all three come from
-    // the camera, so the line lies level like the real horizon (owner, 2026-12-06: it rolled opposite to
-    // the vehicle) and moves with the view's pitch by the game's own rule, so it stays on screen and
-    // shows which way is level at steep angles (owner, 2026-12-07). The camera's pitch, not the hull's:
-    // looking up at the sky from a level hull, the hull's pitch would leave the line at the anchor,
-    // off screen. Both overrides apply only while IsDriving: in first person vanilla skips
+    // height from Forward. While this camera drives, the tilt comes from the camera, so the line lies
+    // level like the real horizon (owner, 2026-12-06: it rolled opposite to the vehicle), and the height
+    // stays the hull's, so the line moves with the vehicle's pitch from the ship's crosshair exactly as
+    // vanilla's does (owner, 2026-12-07). Applies only while IsDriving: in first person vanilla skips
     // MyThirdPersonSpectator.Update (MySession.Update), so Release never runs and cockpit stays set
     // (Viktor Ferenczi's PluginHub review, 2026-12-07).
     public static MatrixD HorizonMatrix(MyEntity entity)
@@ -203,15 +200,8 @@ internal static class ShipCamera
         if (entity != cockpit || !IsDriving(cockpit) || MySector.MainCamera == null)
             return entity.WorldMatrix;
 
-        return MySector.MainCamera.WorldMatrix;
+        return CameraMath.HorizonMatrix(MySector.MainCamera.WorldMatrix, cockpit.WorldMatrix.Forward);
     }
-
-    // Vanilla hangs the line off the ship's crosshair, where the nose points. The view isn't tied to the
-    // nose here, so the crosshair leaves the screen when the camera looks away from it. The line hangs
-    // off the middle of the view instead, which is where the crosshair sits when the camera looks along
-    // the nose, as in vanilla. Same space as MyHudCrosshair.Position: x 0..1, y 0..HUD height.
-    public static Vector2 HorizonAnchor(MyHudCrosshair crosshair) =>
-        IsDriving(cockpit) ? CameraMath.HorizonAnchor(Sandbox.Graphics.MyGuiManager.GetHudSize().Y) : crosshair.Position;
 
     // Drops every grid reference, so a closed world's grids aren't kept alive after it unloads.
     public static void Reset()
