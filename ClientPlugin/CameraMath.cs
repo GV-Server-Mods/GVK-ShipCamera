@@ -196,7 +196,14 @@ public static class CameraMath
     // keeps the level horizon (owner, 2026-12-13: the switch yanked the camera in a barrel roll).
     // The gap between the entry and exit levels keeps a hull near a level from switching back and
     // forth; there is no timed wait (owner: "quick but smooth transitions").
+    // Owner, 2026-12-13: a loop flown with some bank never got its nose past 75 degrees (a 15 degree
+    // bank tops out at exactly 75), so the camera spun over the top as before. The camera also switches
+    // when the plane goes over the top: nose past 60 degrees with the plane tilted more than 90 degrees
+    // from upright. A barrel roll keeps its nose low, and a rover would have to be upside down on a
+    // slope steeper than 60 degrees.
     public const double ManeuverNoseDeg = 75.0;
+    public const double ManeuverOverTopNoseDeg = 60.0;
+    public const double ManeuverOverTopTiltDeg = 90.0;
     public const double ManeuverNoseExitDeg = 65.0;
     public const double ManeuverTiltExitDeg = 80.0;
     // How long the camera's up, and the mouse's steering axes with it, take to turn between gravity's
@@ -208,10 +215,10 @@ public static class CameraMath
     public static bool Maneuvering(Vector3D hullUp, Vector3D hullForward, Vector3D gravityUp, bool was)
     {
         var nose = Math.Abs(PitchOf(hullForward, gravityUp));
-        if (!was)
-            return nose > ManeuverNoseDeg;
-
         var tilt = MathHelper.ToDegrees(Math.Acos(MathHelper.Clamp(Vector3D.Dot(hullUp, gravityUp), -1.0, 1.0)));
+        if (!was)
+            return nose > ManeuverNoseDeg || (nose > ManeuverOverTopNoseDeg && tilt > ManeuverOverTopTiltDeg);
+
         return tilt > ManeuverTiltExitDeg || nose > ManeuverNoseExitDeg;
     }
 

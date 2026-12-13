@@ -252,6 +252,9 @@ public class CameraMathTests
     [InlineData(0.0, 30.0)]     // rover across a 30 degree side slope
     [InlineData(30.0, 30.0)]    // rover climbing across a slope
     [InlineData(10.0, 180.0)]   // rover on its roof
+    [InlineData(60.0, 90.0)]    // rover on its side on a 60 degree slope
+    [InlineData(55.0, 150.0)]   // rover tumbling down a steep slope
+    [InlineData(-55.0, 170.0)]
     public void LevelBankedRolledAndRoverAttitudesKeepGravityUp(double noseUpDeg, double bankDeg) =>
         Assert.False(Maneuvering(noseUpDeg, bankDeg));
 
@@ -275,6 +278,36 @@ public class CameraMathTests
             on = Maneuvering(10.0 * Math.Sin(MathHelper.ToRadians(step * 2.0)), direction * step, on);
             Assert.False(on, $"switched at roll {step}");
         }
+    }
+
+    // Owner, 2026-12-13: a loop flown with a 15 degree bank tops out at a nose of 75 degrees, and a
+    // split-S from 165 degrees of roll bottoms out at -75, so the 75 degree rule never switched them.
+    // The plane pitches about its own wing line, tilted by the bank.
+    private static MatrixD BankedPull(double pitchedDeg, double bankDeg) =>
+        MatrixD.CreateRotationX(MathHelper.ToRadians(pitchedDeg)) * MatrixD.CreateRotationZ(MathHelper.ToRadians(bankDeg));
+
+    [Theory]
+    [InlineData(15.0, 85.0, 100.0)]    // banked loop: switches just past the top
+    [InlineData(-15.0, 85.0, 100.0)]
+    [InlineData(25.0, 85.0, 100.0)]
+    [InlineData(165.0, 30.0, 85.0)]    // split-S from 165 degrees of roll: switches pulling down
+    [InlineData(-165.0, 30.0, 85.0)]
+    public void PullingOverTheTopSwitchesEvenWithBank(double bankDeg, double earliest, double latest)
+    {
+        var on = false;
+        var oldRule = false;
+        var switchedAt = -1.0;
+        for (var pitched = 0.0; pitched <= 360.0; pitched += 1.0)
+        {
+            var hull = BankedPull(pitched, bankDeg);
+            on = CameraMath.Maneuvering(hull.Up, hull.Forward, Up, on);
+            oldRule |= Math.Abs(CameraMath.PitchOf(hull.Forward, Up)) > CameraMath.ManeuverNoseDeg + 0.5;
+            if (on && switchedAt < 0.0)
+                switchedAt = pitched;
+        }
+
+        Assert.False(oldRule);
+        Assert.InRange(switchedAt, earliest, latest);
     }
 
     // A loop pitches the nose through 360 degrees: the ship's up from 75 degrees until the plane is
