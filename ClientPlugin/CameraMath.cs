@@ -406,6 +406,33 @@ public static class CameraMath
     public static float ChasePitch(float pitch, float target, float dt) =>
         pitch + (target - pitch) * Follow(dt, 1f / PitchChaseRate);
 
+    // Owner, 2026-12-13: in the loop view the pitch was locked rock solid to the vehicle while yaw
+    // lagged. With the ship's up the chase target never moves (the nose is always level on its own
+    // up), so the camera instead trails each frame's pitch of the hull, and ChasePitch brings it back.
+    // The trail is the hull's step scaled so that, with the chase after it, the camera sits as far
+    // behind a steady pull as a continuous chase would (rate / PitchChaseRate) at any frame rate.
+    public static float PitchTrail(float stepDeg, float dt)
+    {
+        if (dt <= 0f)
+            return stepDeg;
+
+        var kept = (float)Math.Exp(-PitchChaseRate * dt);
+        return stepDeg * (1f - kept) / (PitchChaseRate * dt * kept);
+    }
+
+    // How far the hull's nose turned up about its own right axis from lastHull to hull, in degrees
+    // (negative down). A roll or a yaw turns it by nothing.
+    public static float NosePitchStep(MatrixD lastHull, MatrixD hull)
+    {
+        var right = hull.Right;
+        var from = lastHull.Forward - right * Vector3D.Dot(lastHull.Forward, right);
+        var to = hull.Forward - right * Vector3D.Dot(hull.Forward, right);
+        if (from.LengthSquared() < 1e-12 || to.LengthSquared() < 1e-12)
+            return 0f;
+
+        return (float)MathHelper.ToDegrees(Math.Atan2(Vector3D.Dot(Vector3D.Cross(from, to), right), Vector3D.Dot(from, to)));
+    }
+
     // Scroll up zooms in. The zoom is a multiple of the grid size.
     public static float Zoom(float zoom, int wheelDelta, float min, float max)
     {

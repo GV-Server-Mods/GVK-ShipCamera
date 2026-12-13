@@ -170,6 +170,8 @@ public sealed class CameraRig
         {
             Up = ModeUp(hull);
             Heading = CameraMath.CarryWithUp(Heading, lastUp, Up);
+            if (!onPlanet || progress >= 1f)
+                Pitch = Trail(Pitch, hull, input, dt);
             AimMain(input, hull, dt);
         }
 
@@ -253,8 +255,14 @@ public sealed class CameraRig
         }
         else if (progress >= 1f)
         {
+            // Out of the loop: the level camera starts on the ship camera's look less the pitch it
+            // trails behind the plane. With that lag the look can pass straight down in a dive out of
+            // a loop, and a camera on gravity's up would then face backwards: the blend would roll
+            // the picture over.
             shipHeading = Heading;
             shipPitch = Pitch;
+            if (!input.FreeLook)
+                look = CameraMath.Direction(Heading, Up, ShipChasePitch(input.Settings));
             levelHeading = CameraMath.Flatten(look, gravityUp, LevelHeading(hull, gravityUp, Heading));
             levelPitch = CameraMath.PitchOf(look, gravityUp);
             speed = -full;
@@ -285,6 +293,7 @@ public sealed class CameraRig
         Aim(ref levelHeading, ref levelPitch, gravityUp, levelTarget, levelNose, input, share < 0.5f, dt);
 
         shipHeading = CameraMath.CarryWithUp(shipHeading, lastHull.Up, hull.Up);
+        shipPitch = Trail(shipPitch, hull, input, dt);
         Aim(ref shipHeading, ref shipPitch, hull.Up, hull.Forward, 0f, input, share >= 0.5f, dt);
 
         // Up and heading are set so the pitch is the blend of the two cameras' pitches, which the
@@ -311,6 +320,23 @@ public sealed class CameraRig
             Up = hull.Up;
         }
     }
+
+    // A camera on the ship's up is carried with the hull, so its pitch would be locked to it. While
+    // it chases (not in free look), it trails the hull's pitch this frame (CameraMath.PitchTrail) and
+    // the chase brings it back, as the level camera's pitch does. Its up, and so the roll, stays the
+    // ship's. The trail slows into the look limits like free look does.
+    private float Trail(float pitch, MatrixD hull, in Input input, float dt)
+    {
+        if (input.FreeLook)
+            return pitch;
+
+        var step = CameraMath.PitchTrail(CameraMath.NosePitchStep(lastHull, hull), dt);
+        return CameraMath.SoftLook(pitch, -step, input.Settings.PitchMin, input.Settings.PitchMax);
+    }
+
+    // The pitch the ship camera chases: the nose is always level on the ship's own up.
+    private float ShipChasePitch(Settings s) =>
+        CameraMath.ClampPitch(CameraMath.SoftLimit(s.ChasePitch, s.PitchMin, s.PitchMax) + PitchOffset, s.PitchMin, s.PitchMax);
 
     private static MatrixD View(Vector3D heading, Vector3D up, float pitch)
     {
