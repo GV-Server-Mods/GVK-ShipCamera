@@ -4,6 +4,7 @@ using ClientPlugin.Settings;
 using HarmonyLib;
 using Havok;
 using Sandbox.Engine.Physics;
+using Sandbox.Engine.Platform.VideoMode;
 using Sandbox.Engine.Utils;
 using Sandbox.Game.Entities;
 using Sandbox.Game.Entities.Character;
@@ -11,10 +12,13 @@ using Sandbox.Game.Entities.Debris;
 using Sandbox.Game.GameSystems;
 using Sandbox.Game.Gui;
 using Sandbox.Game.World;
+using Sandbox.Graphics;
 using Sandbox.Graphics.GUI;
 using Sandbox.ModAPI;
 using VRage.Game.Entity;
+using VRage.Game.Localization;
 using VRage.Input;
+using VRage.Utils;
 using VRageMath;
 
 namespace ClientPlugin;
@@ -306,6 +310,39 @@ internal static class ShipCamera
             return entity.WorldMatrix;
 
         return CameraMath.HorizonMatrix(MySector.MainCamera.WorldMatrix, cockpit.WorldMatrix.Forward);
+    }
+
+    // The ship-up marker: a short label under the HUD's altitude readout, below the crosshair, while
+    // the camera rides the ship's up for a loop (CameraMath.ShipUpIndicatorAlpha). Space, where the
+    // camera always uses the ship's up, never shows it.
+    private const string ShipUpLabel = "SHIP UP";
+    private static readonly Color ShipUpColor = new Color(255, 176, 0);
+    // Vanilla's HUD text scale (MyGuiScreenHudSpace), and the label's drop below the crosshair: the
+    // altitude readout sits 0.03 below it.
+    private const float ShipUpTextScale = 0.8f;
+    private const float ShipUpLabelDrop = 0.06f;
+
+    public static void DrawShipUpIndicator()
+    {
+        if (!(MySession.Static?.ControlledEntity is MyCockpit controlled) || controlled != cockpit || !IsDriving(cockpit))
+            return;
+
+        var alpha = CameraMath.ShipUpIndicatorAlpha(maneuver, maneuverCutProgress);
+        var crosshair = MyHud.Crosshair;
+        if (alpha <= 0.01f || crosshair == null)
+            return;
+
+        // Placed as DrawArtificialHorizonAndAltitude places the altitude readout.
+        var full = MyGuiManager.GetFullscreenRectangle();
+        var safe = MyGuiManager.GetSafeFullscreenRectangle();
+        var hud = MyGuiManager.GetHudSize();
+        var position = new Vector2(crosshair.Position.X * (full.Width / safe.Width) / hud.X,
+            crosshair.Position.Y * (full.Height / safe.Height) / hud.Y + ShipUpLabelDrop);
+        if (MyVideoSettingsManager.IsTripleHead())
+            position.X--;
+
+        MyGuiManager.DrawString("White", ShipUpLabel, position, ShipUpTextScale * MyLanguage.Instance.LanguageTextScale,
+            ShipUpColor * alpha, MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_CENTER, useFullClientArea: true);
     }
 
     // Drops every grid reference, so a closed world's grids aren't kept alive after it unloads.

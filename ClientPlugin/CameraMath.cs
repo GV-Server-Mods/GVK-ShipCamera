@@ -160,6 +160,19 @@ public static class CameraMath
         return tilt > ManeuverTiltExitDeg || nose > ManeuverNoseExitDeg;
     }
 
+    // Owner, 2026-12-13: a marker while the camera rides the ship's up for a loop. Its opacity follows
+    // the cut's smoothstep (cutProgress is set only while a loop cut eases), so it fades in and out
+    // with the camera's turn instead of popping.
+    public static float ShipUpIndicatorAlpha(bool shipUp, float? cutProgress)
+    {
+        if (!(cutProgress is float progress))
+            return shipUp ? 1f : 0f;
+
+        var t = MathHelper.Clamp(progress, 0f, 1f);
+        var eased = t * t * (3f - 2f * t);
+        return shipUp ? eased : 1f - eased;
+    }
+
     // The hull's heading on the camera's up while a loop cut eases, for the chase and the mouse's
     // steering axes. Flattening the nose onto the eased up flips it 180 degrees when the nose is past
     // that up's vertical (a fast pull). The nose turned by the cut's remaining rotation lies square to

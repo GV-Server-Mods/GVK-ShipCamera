@@ -15,7 +15,7 @@ using VRageMath;
 namespace ClientPlugin.Patches;
 
 // The HUD's artificial horizon takes the cockpit's orientation from its WorldMatrix; while this camera
-// drives, ShipCamera.HorizonMatrix hands it a replacement. If a game update renames the method, the patch
+// drives, ShipCamera.HorizonMatrix hands it a replacement, and the ship-up marker draws after it. If a game update renames the method, the patch
 // is skipped and the plugin still loads.
 [HarmonyPatch]
 [SuppressMessage("ReSharper", "UnusedType.Global")]
@@ -46,6 +46,10 @@ public static class HorizonPatch
             yield return instruction;
         }
     }
+
+    // The ship-up marker draws with the HUD's horizon, so it shows and hides with the HUD.
+    [HarmonyPostfix]
+    public static void Postfix() => ShipCamera.DrawShipUpIndicator();
 }
 
 [HarmonyPatch(typeof(MyThirdPersonSpectator))]

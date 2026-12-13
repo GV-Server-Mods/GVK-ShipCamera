@@ -427,6 +427,32 @@ public class CameraMathTests
         }
     }
 
+    // Owner, 2026-12-13: a marker while the camera rides the ship's up for a loop.
+    [Theory]
+    [InlineData(false, 0f)]     // gravity's up: hidden (also space, vanilla, mouse on camera, passengers)
+    [InlineData(true, 1f)]      // ship's up for a loop: shown
+    public void ShipUpMarkerShowsOnlyInTheLoopUp(bool shipUp, float alpha) =>
+        Assert.Equal(alpha, CameraMath.ShipUpIndicatorAlpha(shipUp, null));
+
+    // It fades with the camera's turn: from nothing to full going in, from full to nothing coming out,
+    // a little more every step and never jumping.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ShipUpMarkerFadesWithTheEase(bool shipUp)
+    {
+        var last = CameraMath.ShipUpIndicatorAlpha(shipUp, 0f);
+        Assert.Equal(shipUp ? 0f : 1f, last);
+        for (var step = 1; step <= 100; step++)
+        {
+            var alpha = CameraMath.ShipUpIndicatorAlpha(shipUp, step / 100f);
+            Assert.True(shipUp ? alpha >= last : alpha <= last, $"turned back at step {step}");
+            Assert.True(Math.Abs(alpha - last) < 0.02f, $"jumped at step {step}");
+            last = alpha;
+        }
+        Assert.Equal(shipUp ? 1f : 0f, last);
+    }
+
     // Over the top of a loop the nose points back the way the plane came. Steering about the level
     // camera's flipped heading reversed the pitch; the ship's own up keeps mouse up pulling the nose up.
     [Fact]
