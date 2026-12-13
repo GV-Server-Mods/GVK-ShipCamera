@@ -74,6 +74,7 @@ internal static class ShipCamera
     private static int nextGroupRefresh;
     private static Vector3D heading;
     private static Vector3D up;
+    private static MatrixD lastHull;
     private static float pitch;
     private static double ownRadius;
     private static bool underground;
@@ -236,10 +237,12 @@ internal static class ShipCamera
         if (controlled != cockpit)
             Take(controlled, up);
         else if (easing)
-            KeepLook(lastUp, up);
+            CameraMath.KeepLook(ref heading, ref pitch, lastUp, up, lastHull, controlled.WorldMatrix,
+                cutIsManeuver ? CameraMath.ManeuverCarry(cutElapsed / cutLength, maneuver) : 0f);
         else if (!snap)
             heading = CameraMath.CarryWithUp(heading, lastUp, up);
         lastFrame = frame;
+        lastHull = controlled.WorldMatrix;
 
         // A split or merge moves the cockpit to another grid.
         if (grid != controlled.CubeGrid)
@@ -397,14 +400,6 @@ internal static class ShipCamera
         ConfigStorage.Save(Config);
         var label = MouseModes.Label(MouseModes.Effective(Config.Mode, flying));
         MyAPIGateway.Utilities.ShowNotification(flying ? "Rover Camera: " + label : "Rover Camera: passenger seat, " + label, 1500);
-    }
-
-    // While the cut eases in, the camera keeps looking the same way, so only the horizon turns.
-    private static void KeepLook(Vector3D fromUp, Vector3D toUp)
-    {
-        var look = CameraMath.Direction(heading, fromUp, pitch);
-        heading = CameraMath.Flatten(look, toUp, heading);
-        pitch = CameraMath.PitchOf(look, toUp);
     }
 
     // The hull's heading on the camera's up. During a loop cut it is the nose turned with the cut

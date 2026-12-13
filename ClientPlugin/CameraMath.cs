@@ -184,6 +184,43 @@ public static class CameraMath
     public static Vector3D CutHeading(Vector3D hullForward, Vector3D up, Vector3D axis, double angle, float progress, Vector3D fallback) =>
         Flatten(EaseUp(hullForward, axis, angle, progress), up, fallback);
 
+    // Owner, 2026-12-13: the camera jerked at the end of the turn into a loop and at the start of the
+    // turn out of it. While the up eases the look stayed still in the world; outside the ease, in a
+    // loop, it turns rigidly with the plane, so the switch between the two doubled the camera's spin
+    // for a frame (and stopped it dead coming out). During a loop cut the look now also turns with the
+    // plane by this fraction of each frame's hull rotation: the cut's smoothstep going into the ship's
+    // up, one minus it coming out, so it meets the rigid turn at both ends.
+    public static float ManeuverCarry(float progress, bool intoShipUp)
+    {
+        var t = MathHelper.Clamp(progress, 0f, 1f);
+        var eased = t * t * (3f - 2f * t);
+        return intoShipUp ? eased : 1f - eased;
+    }
+
+    // Turns v by the given fraction of the hull's rotation from lastHull to hull.
+    public static Vector3D TurnWithHull(Vector3D v, MatrixD lastHull, MatrixD hull, float fraction)
+    {
+        if (fraction <= 0f)
+            return v;
+
+        var turn = QuaternionD.CreateFromRotationMatrix(MatrixD.Transpose(lastHull.GetOrientation()) * hull.GetOrientation());
+        turn.Normalize();
+        if (turn.W < 0.0)
+            turn = -turn;
+        var part = fraction >= 1f ? turn : QuaternionD.Slerp(QuaternionD.Identity, turn, fraction);
+        return Vector3D.Transform(v, part);
+    }
+
+    // The look while the up eases: held still in the world, then turned by carry of the hull's
+    // rotation this frame (ManeuverCarry; 0 outside a loop cut), on the eased up.
+    public static void KeepLook(ref Vector3D heading, ref float pitch, Vector3D fromUp, Vector3D toUp,
+        MatrixD lastHull, MatrixD hull, float carry)
+    {
+        var look = TurnWithHull(Direction(heading, fromUp, pitch), lastHull, hull, carry);
+        heading = Flatten(look, toUp, heading);
+        pitch = PitchOf(look, toUp);
+    }
+
     // The axis mouse up and down pitch about: the hull's heading on the camera's up, turned to its
     // right. The camera's own right lags the hull in a hard turn, and pitching about it mixed roll
     // into a pull-up (owner, 2026-12-13). With the ship's up (a loop) this is simply the ship's right.
