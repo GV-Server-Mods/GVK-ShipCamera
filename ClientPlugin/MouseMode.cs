@@ -36,9 +36,10 @@ public static class MouseModes
     // Camera-relative steering (free look on Alt, setting on) applies only in the seat flying the
     // grid, and not while a gyro has override on: a flight-assist script or mod then flies the ship
     // and reads the cockpit's mouse and roll input in the hull's own axes, so the camera-relative
-    // remap, and its roll part above all, turned the plane on its own (owner, 2026-12-13).
-    public static bool SteersRelativeToCamera(bool flying, bool gyrosOverridden) =>
-        flying && !gyrosOverridden;
+    // remap, and its roll part above all, turned the plane on its own (owner, 2026-12-13). The
+    // "Step aside for flight assist" setting (stepAside) turns that exception off (owner, 2026-12-13).
+    public static bool SteersRelativeToCamera(bool flying, bool stepAside, bool gyrosOverridden) =>
+        flying && !(stepAside && gyrosOverridden);
 
     public static string Label(MouseMode mode) => mode switch
     {

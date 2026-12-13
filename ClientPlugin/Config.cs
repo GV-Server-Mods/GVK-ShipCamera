@@ -18,6 +18,9 @@ public class Config : INotifyPropertyChanged
     private bool enabled = true;
     private MouseMode mode = MouseMode.FreeLookOnAlt;
     private bool cameraRelativeSteering = true;
+    // Owner, 2026-12-13: flight-assist compatibility, with a toggle. A config saved before this
+    // setting existed has no value for it, and XmlSerializer keeps this default: on.
+    private bool stepAsideForGyroOverride = true;
     private bool returnToCenter = true;
     private bool attachedSizeLimit = true;
 
@@ -59,11 +62,18 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref mode, value);
     }
 
-    [Checkbox(label: "Camera-relative steering", description: "Free look on Alt.\nOn: the mouse turns the ship the way the camera sees it,\nso mouse up still raises the nose on screen\nwhen you fly upside down.\nOff: the mouse turns the ship in its own axes, as in vanilla.\nWhile a gyro has override on (a flight-assist\nscript or mod is steering), the mouse works as in vanilla")]
+    [Checkbox(label: "Camera-relative steering", description: "Free look on Alt.\nOn: the mouse turns the ship the way the camera sees it,\nso mouse up still raises the nose on screen\nwhen you fly upside down.\nOff: the mouse turns the ship in its own axes, as in vanilla")]
     public bool CameraRelativeSteering
     {
         get => cameraRelativeSteering;
         set => SetField(ref cameraRelativeSteering, value);
+    }
+
+    [Checkbox(label: "Step aside for flight assist (gyro override)", description: "Camera-relative steering.\nOn: while a gyro on your grid has override on\n(a flight-assist script or mod is steering),\nthe mouse turns the ship in its own axes, as in vanilla,\nso the assist isn't handed extra roll.\nOff: camera-relative steering stays on\neven while a gyro override is on")]
+    public bool StepAsideForGyroOverride
+    {
+        get => stepAsideForGyroOverride;
+        set => SetField(ref stepAsideForGyroOverride, value);
     }
 
     [Checkbox(description: "Free look on Alt.\nOn: releasing Alt swings the camera back behind the ship.\nOff: the camera keeps the angle you left it at\nand turns with the ship")]

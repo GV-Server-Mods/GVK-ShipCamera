@@ -38,14 +38,19 @@ public class MouseModeTests
         Assert.NotEqual(MouseModes.Effective(saved, false), MouseModes.Effective(next, false));
     }
 
-    // Owner, 2026-12-13: a flight assist steering by gyro override gets the mouse in the hull's axes, as vanilla.
+    // Owner, 2026-12-13: a flight assist steering by gyro override gets the mouse in the hull's axes, as
+    // vanilla, unless "Step aside for flight assist" is off; a seat that isn't flying never steers.
     [Theory]
-    [InlineData(true, false, true)]
-    [InlineData(true, true, false)]
-    [InlineData(false, false, false)]
-    [InlineData(false, true, false)]
-    public void CameraRelativeSteeringStepsAsideForGyroOverride(bool flying, bool gyrosOverridden, bool expected) =>
-        Assert.Equal(expected, MouseModes.SteersRelativeToCamera(flying, gyrosOverridden));
+    [InlineData(true, true, false, true)]
+    [InlineData(true, true, true, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(true, false, true, true)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, true, true, false)]
+    [InlineData(false, false, false, false)]
+    [InlineData(false, false, true, false)]
+    public void CameraRelativeSteeringStepsAsideForGyroOverride(bool flying, bool stepAside, bool gyrosOverridden, bool expected) =>
+        Assert.Equal(expected, MouseModes.SteersRelativeToCamera(flying, stepAside, gyrosOverridden));
 
     [Fact]
     public void EveryModeHasItsOwnLabel()
