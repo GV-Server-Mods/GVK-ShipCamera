@@ -15,7 +15,7 @@ public enum CameraSteering
 {
     Off,
     AlwaysOn,
-    OnStepsAsideForFlightAssist,
+    OnUnlessGyroOverride,
 }
 
 // Pure mode logic, kept free of game calls so the tests can reach it.
@@ -43,7 +43,7 @@ public static class MouseModes
     }
 
     // Camera-relative steering (free look on Alt) applies only in the seat flying the grid, never
-    // when Off, and with OnStepsAsideForFlightAssist not while a gyro has override on: a
+    // when Off, and with OnUnlessGyroOverride not while a gyro has override on: a
     // flight-assist script or mod then flies the ship and reads the cockpit's mouse and roll input
     // in the hull's own axes, so the camera-relative remap, and its roll part above all, turned
     // the plane on its own (owner, 2026-12-13). AlwaysOn keeps it on through an override.
@@ -51,7 +51,7 @@ public static class MouseModes
         flying && steering switch
         {
             CameraSteering.AlwaysOn => true,
-            CameraSteering.OnStepsAsideForFlightAssist => !gyrosOverridden,
+            CameraSteering.OnUnlessGyroOverride => !gyrosOverridden,
             _ => false,
         };
 
@@ -60,7 +60,7 @@ public static class MouseModes
     // build, which reads only CameraRelativeSteering, still reads a config this build saved.
     public static CameraSteering SteeringFrom(bool cameraRelative, bool stepAside) =>
         !cameraRelative ? CameraSteering.Off
-        : stepAside ? CameraSteering.OnStepsAsideForFlightAssist
+        : stepAside ? CameraSteering.OnUnlessGyroOverride
         : CameraSteering.AlwaysOn;
 
     // The saved values for a choice. Off leaves stepAside as it was.
@@ -68,7 +68,7 @@ public static class MouseModes
     {
         cameraRelative = steering != CameraSteering.Off;
         if (cameraRelative)
-            stepAside = steering == CameraSteering.OnStepsAsideForFlightAssist;
+            stepAside = steering == CameraSteering.OnUnlessGyroOverride;
     }
 
     public static string Label(MouseMode mode) => mode switch

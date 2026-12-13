@@ -30,7 +30,7 @@ Press **`/`** while piloting in third person to cycle the modes: free look on Al
 | Mouse on camera | Only aims the camera. The plugin keeps it from the gyros, so this works with gyros on. Keys and gamepad still rotate the ship. | Heading fixed in the world: turning the hull doesn't swing it. |
 | Vanilla | Flies the ship as in the unmodded game. | The game's own third-person camera. The plugin changes nothing until you press `/` again. |
 
-**Flight-assist scripts and mods.** Many fly the ship by turning on gyro override and reading the cockpit's mouse and roll input. While any working gyro on your grid has override on, camera-relative steering steps aside and the mouse goes to the cockpit as in vanilla, so the assist isn't handed an extra roll it didn't ask for. It comes back as soon as the override is off. This is the default choice of **Camera-relative steering** in Settings, **On Steps Aside For Flight Assist**; pick **Always On** to keep camera-relative steering even while a gyro override is on. Mouse on camera still keeps the mouse off the cockpit, since that is what the mode is for. For a script that still misbehaves, use Vanilla mode.
+**Gyro override.** Some scripts and mods fly the ship themselves by turning on a gyro's **Override** and reading your mouse and roll keys; flight assists are an example. With the default **Camera-relative steering** choice, **On Unless Gyro Override**, camera-relative steering switches off while any working gyro on the ship has Override on, so the mouse works as in vanilla and the plugin doesn't fight the script (it would otherwise add roll the script didn't ask for). Camera-relative steering returns as soon as Override is off. Pick **Always On** to keep it even while Override is on. Mouse on camera still keeps the mouse off the cockpit, since that is what the mode is for. For a script that still misbehaves, use Vanilla mode.
 
 Free look on Alt follows the hull because the mouse steers the hull there; mouse on camera stays world-fixed (owner, 2026-12-06). Keys and gamepad always steer in the hull's own axes.
 
@@ -38,7 +38,7 @@ Free look on Alt follows the hull because the mouse steers the hull there; mouse
 
 ## Tuning
 
-Open Pulsar's plugin list, select **Rover Camera** and click **Settings**. **Reset to defaults** at the bottom puts every setting back. **Camera-relative steering** is one choice for free look on Alt: **Off** (the mouse turns the ship in its own axes, as in vanilla), **Always On**, or **On Steps Aside For Flight Assist** (the default: camera-relative, but as in vanilla while a gyro on your grid has override on). **Return to center** (on by default) swings the camera back behind the ship when you release Alt; off, the camera keeps the angle you left it at and turns with the ship. Every number lives in `ClientPlugin/Config.cs`:
+Open Pulsar's plugin list, select **Rover Camera** and click **Settings**. **Reset to defaults** at the bottom puts every setting back. **Camera-relative steering** is one choice for free look on Alt: **Off** (the mouse turns the ship in its own axes, as in vanilla), **Always On**, or **On Unless Gyro Override** (the default: camera-relative, but as in vanilla while any gyro on the ship has Override on; see Gyro override above). **Return to center** (on by default) swings the camera back behind the ship when you release Alt; off, the camera keeps the angle you left it at and turns with the ship. Every number lives in `ClientPlugin/Config.cs`:
 
 Each setting's tooltip in game says what raising and lowering it does.
 

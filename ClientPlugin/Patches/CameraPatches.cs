@@ -118,7 +118,7 @@ public static class MyShipControllerPatch
     // Mouse on camera: the mouse part of the rotation goes to the camera, never to the gyros.
     // Free look on Alt: the mouse part steers relative to the camera, not the hull, as the
     // Camera-relative steering setting says (MouseModes.SteersRelativeToCamera; the gyro scan runs
-    // only for "on, steps aside for flight assist").
+    // only for "on unless gyro override").
     // Keys and gamepad still rotate the ship in its own axes.
     // A cockpit that is not flying the grid (passenger seat, non-main cockpit) stores the input in a
     // sync value whose change event calls MoveAndRotate again (MyShipController.ClientStateOnValueChanged).
@@ -149,7 +149,7 @@ public static class MyShipControllerPatch
         }
         else if (mouse != Vector2.Zero && Config.Current.Steering is var steering && steering != CameraSteering.Off
                  && MouseModes.SteersRelativeToCamera(ShipCamera.IsFlying(__instance), steering,
-                     steering == CameraSteering.OnStepsAsideForFlightAssist && ShipCamera.GyrosOverridden(__instance)))
+                     steering == CameraSteering.OnUnlessGyroOverride && ShipCamera.GyrosOverridden(__instance)))
         {
             ShipCamera.SteerFromCamera(mouse, out var rotation, out var roll);
             rotationIndicator += rotation - mouse;

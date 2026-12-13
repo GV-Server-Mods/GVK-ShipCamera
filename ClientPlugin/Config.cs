@@ -20,7 +20,7 @@ public class Config : INotifyPropertyChanged
     private MouseMode mode = MouseMode.FreeLookOnAlt;
     private bool cameraRelativeSteering = true;
     // Owner, 2026-12-13: flight-assist compatibility (Steering). A config saved before this value
-    // existed has none, and XmlSerializer keeps this default: on, so it loads as "steps aside".
+    // existed has none, and XmlSerializer keeps this default: on, so it loads as "on unless gyro override".
     private bool stepAsideForGyroOverride = true;
     private bool returnToCenter = true;
     private bool attachedSizeLimit = true;
@@ -65,7 +65,7 @@ public class Config : INotifyPropertyChanged
 
     // One dropdown over the two saved values below (MouseModes.SteeringFrom); not saved itself.
     [XmlIgnore]
-    [Dropdown(label: "Camera-relative steering", description: "Free look on Alt.\nCamera-relative: the mouse turns the ship the way the camera\nsees it, so mouse up still raises the nose on screen\nwhen you fly upside down.\nOff: the mouse turns the ship in its own axes, as in vanilla.\nAlways on: camera-relative, even while a flight-assist\nscript or mod steers through gyro override.\nOn, steps aside for flight assist (default): camera-relative,\nbut as in vanilla while a gyro on your grid has override on,\nso the assist isn't handed extra roll")]
+    [Dropdown(label: "Camera-relative steering", description: "Free look on Alt.\nCamera-relative: the mouse turns the ship the way the camera\nsees it, so mouse up still raises the nose on screen\nwhen you fly upside down.\nOff: the mouse turns the ship in its own axes, as in vanilla.\nAlways on: camera-relative all the time.\nOn unless gyro override (default): camera-relative, but while\nany gyro on the ship has Override on, the mouse works\nas in vanilla, so the plugin doesn't fight scripts or mods\nthat fly the ship through Override (flight assists, for\nexample). Camera-relative returns when Override is off")]
     public CameraSteering Steering
     {
         get => MouseModes.SteeringFrom(cameraRelativeSteering, stepAsideForGyroOverride);
