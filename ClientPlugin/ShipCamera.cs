@@ -81,6 +81,7 @@ internal static class ShipCamera
     private static bool cutIsManeuver;
     private static Vector3D cutAxis;
     private static double cutAngle;
+    private static float cutLength = CutSeconds;
     private static float cutElapsed = CutSeconds;
     private static float yawOffset;
     private static float pitchOffset;
@@ -161,16 +162,17 @@ internal static class ShipCamera
         if (cut)
         {
             CameraMath.CutArc(lastUp, up, CameraMath.Direction(heading, lastUp, pitch), out cutAxis, out cutAngle);
+            cutLength = cutIsManeuver ? CameraMath.ManeuverCutSeconds : CutSeconds;
             cutElapsed = 0f;
         }
         else if (snap)
-            cutElapsed = CutSeconds;
+            cutElapsed = cutLength;
 
-        var easing = cutElapsed < CutSeconds;
+        var easing = cutElapsed < cutLength;
         if (easing)
         {
             cutElapsed += Dt;
-            up = CameraMath.EaseUp(up, cutAxis, cutAngle, cutElapsed / CutSeconds);
+            up = CameraMath.EaseUp(up, cutAxis, cutAngle, cutElapsed / cutLength);
         }
 
         if (controlled != cockpit)
@@ -188,9 +190,11 @@ internal static class ShipCamera
             nextGroupRefresh = 0;
         }
 
-        // Waiting for the loop rule's hold, or easing into or out of the ship's up, the nose's direction
-        // across the camera's level plane can flip, so the chase holds the view until the cut is done.
-        Aim(up, maneuverPending || (easing && cutIsManeuver));
+        // While the loop rule waits, the nose can pass vertical and its direction across the level plane
+        // flip, so the chase holds the view for that short wait. During a loop cut it chases the nose
+        // turned with the cut (CameraMath.CutHeading), which doesn't flip.
+        var cutProgress = easing && cutIsManeuver ? cutElapsed / cutLength : (float?)null;
+        Aim(up, maneuverPending, cutProgress);
         Place(spectator, up, snap);
         return true;
     }
@@ -232,7 +236,7 @@ internal static class ShipCamera
         if (fresh || !onPlanet || !chasing)
             maneuver = new CameraMath.ManeuverLatch { On = attitude };
         else
-            CameraMath.UpdateManeuver(ref maneuver, attitude, Dt, CameraMath.ManeuverHoldSeconds);
+            CameraMath.UpdateManeuver(ref maneuver, attitude, Dt, CameraMath.ManeuverEnterHoldSeconds, CameraMath.ManeuverExitHoldSeconds);
         maneuvering = attitude || maneuver.On;
         maneuverPending = attitude && !maneuver.On;
 
@@ -322,11 +326,13 @@ internal static class ShipCamera
         pitch = CameraMath.PitchOf(look, toUp);
     }
 
-    private static void Aim(Vector3D up, bool holdChase)
+    private static void Aim(Vector3D up, bool holdChase, float? cutProgress)
     {
         heading = CameraMath.Flatten(heading, up, heading);
         var hull = cockpit.WorldMatrix;
-        var hullHeading = CameraMath.Flatten(hull.Forward, up, heading);
+        var hullHeading = cutProgress is float progress
+            ? CameraMath.CutHeading(hull.Forward, up, cutAxis, cutAngle, progress, heading)
+            : CameraMath.Flatten(hull.Forward, up, heading);
         var chasePitch = CameraMath.PitchOf(hull.Forward, up) + Config.ChasePitch;
         var freeLook = Mode == MouseMode.MouseOnCamera || MyInput.Static.IsLookAround();
         if (freeLook)

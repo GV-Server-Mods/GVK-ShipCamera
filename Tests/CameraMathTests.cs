@@ -278,17 +278,19 @@ public class CameraMathTests
     {
         var switched = false;
         for (var i = 0; i < frames; i++)
-            switched |= CameraMath.UpdateManeuver(ref latch, maneuvering, 1f / 60f, CameraMath.ManeuverHoldSeconds);
+            switched |= CameraMath.UpdateManeuver(ref latch, maneuvering, 1f / 60f, CameraMath.ManeuverEnterHoldSeconds, CameraMath.ManeuverExitHoldSeconds);
         return switched;
     }
 
+    // Owner, 2026-12-13: the camera hung a second or two before switching. Entering waits 0.12 s
+    // (8 frames at 60 fps); leaving still waits half a second upright.
     [Fact]
-    public void LoopRuleWaitsForTheHoldBothWays()
+    public void LoopRuleEntersFastAndLeavesAfterHalfASecond()
     {
         var latch = new CameraMath.ManeuverLatch();
-        Assert.False(RunManeuver(ref latch, true, 25));
+        Assert.False(RunManeuver(ref latch, true, 6));
         Assert.False(latch.On);
-        Assert.True(RunManeuver(ref latch, true, 10));
+        Assert.True(RunManeuver(ref latch, true, 3));
         Assert.True(latch.On);
 
         Assert.False(RunManeuver(ref latch, false, 25));
@@ -301,10 +303,44 @@ public class CameraMathTests
     public void BriefAttitudeDoesNotSwitch()
     {
         var latch = new CameraMath.ManeuverLatch();
-        RunManeuver(ref latch, true, 25);
+        Assert.False(RunManeuver(ref latch, true, 5));
         RunManeuver(ref latch, false, 1);
-        Assert.False(RunManeuver(ref latch, true, 25));
+        Assert.False(RunManeuver(ref latch, true, 5));
         Assert.False(latch.On);
+    }
+
+    // From the attitude to the camera fully on the ship's up: under half a second.
+    [Fact]
+    public void LoopCutFinishesWithinHalfASecond() =>
+        Assert.True(CameraMath.ManeuverEnterHoldSeconds + CameraMath.ManeuverCutSeconds <= 0.5f);
+
+    // A fast pull: the nose is past vertical when the cut starts. Flattened onto gravity's up it points
+    // back the way the plane came; the cut heading starts level on the plane's side, turns smoothly
+    // through the whole ease and ends on the ship's forward.
+    [Theory]
+    [InlineData(100.0)]
+    [InlineData(-100.0)]
+    [InlineData(80.0)]
+    public void CutHeadingDoesNotFlipPastVertical(double noseUpDeg)
+    {
+        var hull = Attitude(noseUpDeg, 0.0);
+        CameraMath.CutArc(Up, hull.Up, Forward, out var axis, out var angle);
+        if (Math.Abs(noseUpDeg) > 90.0)
+            Assert.True(Vector3D.Dot(CameraMath.Flatten(hull.Forward, Up, Forward), Forward) < -0.99);
+
+        var last = Forward;
+        for (var step = 0; step <= 100; step++)
+        {
+            var progress = step / 100f;
+            var easedUp = CameraMath.EaseUp(hull.Up, axis, angle, progress);
+            var cutHeading = CameraMath.CutHeading(hull.Forward, easedUp, axis, angle, progress, Forward);
+            Assert.Equal(0.0, Vector3D.Dot(cutHeading, easedUp), 5);
+            Assert.True(Vector3D.Dot(cutHeading, last) > 0.99, $"heading jumped at progress {progress}");
+            last = cutHeading;
+        }
+
+        Assert.True(Vector3D.Distance(Forward, CameraMath.CutHeading(hull.Forward, Up, axis, angle, 0f, Forward)) < Eps);
+        Assert.True(Vector3D.Distance(hull.Forward, CameraMath.CutHeading(hull.Forward, hull.Up, axis, angle, 1f, Forward)) < Eps);
     }
 
     // Over the top of a loop the nose points back the way the plane came. Steering about the level

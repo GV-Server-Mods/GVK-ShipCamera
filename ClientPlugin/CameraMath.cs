@@ -108,6 +108,8 @@ public static class CameraMath
     }
 
     // The camera's up during the eased cut: the old up at progress 0, the new one at 1, smoothstep between.
+    // Given any other vector it turns it by the same rotation, so a direction square to the new up
+    // stays square to the eased one.
     public static Vector3D EaseUp(Vector3D toUp, Vector3D axis, double angle, float progress)
     {
         var t = MathHelper.Clamp(progress, 0f, 1f);
@@ -137,7 +139,14 @@ public static class CameraMath
     public const double ManeuverTiltExitDeg = 80.0;
     public const double ManeuverNoseDeg = 75.0;
     public const double ManeuverNoseExitDeg = 65.0;
-    public const float ManeuverHoldSeconds = 0.5f;
+    // Owner, 2026-12-13: the camera hung for a second or two before switching (a 0.5 s hold, then a
+    // 1 s ease with the chase frozen). Entering now waits only long enough to skip a brief spike, and
+    // both loop cuts ease quickly while the camera keeps following the plane. Leaving still waits
+    // half a second upright; the camera follows the plane in the ship's up meanwhile, so that wait
+    // doesn't hang.
+    public const float ManeuverEnterHoldSeconds = 0.12f;
+    public const float ManeuverExitHoldSeconds = 0.5f;
+    public const float ManeuverCutSeconds = 0.35f;
 
     // True while the hull is inverted or its nose near vertical. was is the latched state, which picks
     // the entry or the exit levels.
@@ -156,11 +165,12 @@ public static class CameraMath
         public float Pending;
     }
 
-    // Follows the attitude rule once it has held for holdSeconds. Returns true on the frame it switches.
-    public static bool UpdateManeuver(ref ManeuverLatch latch, bool maneuvering, float dt, float holdSeconds)
+    // Follows the attitude rule once it has held for enterSeconds (to switch on) or exitSeconds (to
+    // switch off). Returns true on the frame it switches.
+    public static bool UpdateManeuver(ref ManeuverLatch latch, bool maneuvering, float dt, float enterSeconds, float exitSeconds)
     {
         latch.Pending = maneuvering != latch.On ? latch.Pending + dt : 0f;
-        if (latch.Pending < holdSeconds)
+        if (latch.Pending < (latch.On ? exitSeconds : enterSeconds))
             return false;
 
         latch.On = maneuvering;
@@ -171,6 +181,13 @@ public static class CameraMath
     // The up camera-relative steering turns about: the ship's own as soon as the attitude rule fires
     // (before the camera's up has finished turning to it), so mouse up keeps pulling the nose up over
     // the top of a loop instead of reversing where the level camera would flip.
+    // The hull's heading for the chase while a loop cut eases. Flattening the nose onto the eased up
+    // flips it 180 degrees when the nose is past that up's vertical (the start of a fast pull). The
+    // nose turned by the cut's remaining rotation lies square to the eased up on the side the plane
+    // came from: the level heading at the start of the cut, the ship's forward at its end.
+    public static Vector3D CutHeading(Vector3D hullForward, Vector3D up, Vector3D axis, double angle, float progress, Vector3D fallback) =>
+        Flatten(EaseUp(hullForward, axis, angle, progress), up, fallback);
+
     public static Vector3D SteeringUp(Vector3D cameraUp, Vector3D hullUp, bool maneuvering) =>
         maneuvering ? hullUp : cameraUp;
 

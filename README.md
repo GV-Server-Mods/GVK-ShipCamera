@@ -34,7 +34,7 @@ Press **`/`** while piloting in third person to cycle the modes: free look on Al
 
 Free look on Alt follows the hull because the mouse steers the hull there; mouse on camera stays world-fixed (owner, 2026-12-06). Keys and gamepad always steer in the hull's own axes.
 
-**Loops.** In free look on Alt on a planet, once the plane has flown upside down (rolled past 100°) or nose near vertical (past 75°) for half a second, the camera takes the ship's up, as in space, and follows the plane over the top of a loop instead of spinning round it. The mouse steers in the cockpit's own axes, so pulling back keeps pulling the nose up. Half a second after the plane is upright again, the camera turns back to gravity's up. Banked turns, even on a knife-edge, and rovers on slopes keep gravity's up.
+**Loops.** In free look on Alt on a planet, once the plane has flown upside down (rolled past 100°) or nose near vertical (past 75°) for an eighth of a second, the camera turns to the ship's up within about a third of a second, as in space, and follows the plane over the top of a loop instead of spinning round it. The mouse steers in the cockpit's own axes, so pulling back keeps pulling the nose up. Half a second after the plane is upright again, the camera turns back to gravity's up. Banked turns, even on a knife-edge, and rovers on slopes keep gravity's up.
 
 `/` is unbound in vanilla and in WeaponCore, which uses Alt, Ctrl, Shift, R, Middle mouse, NumPad0, Decimal and Page Up/Down. Rebind it with **Mouse mode key** in Settings.
 
