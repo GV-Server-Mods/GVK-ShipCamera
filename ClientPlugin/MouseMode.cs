@@ -9,6 +9,15 @@ public enum MouseMode
     Vanilla,
 }
 
+// Camera-relative steering, one Settings dropdown (owner, 2026-12-13: one setting, not two
+// checkboxes). The dropdown shows these names split into words, in this order.
+public enum CameraSteering
+{
+    Off,
+    AlwaysOn,
+    OnStepsAsideForFlightAssist,
+}
+
 // Pure mode logic, kept free of game calls so the tests can reach it.
 public static class MouseModes
 {
@@ -33,13 +42,34 @@ public static class MouseModes
         return next;
     }
 
-    // Camera-relative steering (free look on Alt, setting on) applies only in the seat flying the
-    // grid, and not while a gyro has override on: a flight-assist script or mod then flies the ship
-    // and reads the cockpit's mouse and roll input in the hull's own axes, so the camera-relative
-    // remap, and its roll part above all, turned the plane on its own (owner, 2026-12-13). The
-    // "Step aside for flight assist" setting (stepAside) turns that exception off (owner, 2026-12-13).
-    public static bool SteersRelativeToCamera(bool flying, bool stepAside, bool gyrosOverridden) =>
-        flying && !(stepAside && gyrosOverridden);
+    // Camera-relative steering (free look on Alt) applies only in the seat flying the grid, never
+    // when Off, and with OnStepsAsideForFlightAssist not while a gyro has override on: a
+    // flight-assist script or mod then flies the ship and reads the cockpit's mouse and roll input
+    // in the hull's own axes, so the camera-relative remap, and its roll part above all, turned
+    // the plane on its own (owner, 2026-12-13). AlwaysOn keeps it on through an override.
+    public static bool SteersRelativeToCamera(bool flying, CameraSteering steering, bool gyrosOverridden) =>
+        flying && steering switch
+        {
+            CameraSteering.AlwaysOn => true,
+            CameraSteering.OnStepsAsideForFlightAssist => !gyrosOverridden,
+            _ => false,
+        };
+
+    // The config keeps the two checkboxes' saved values (CameraRelativeSteering and
+    // StepAsideForGyroOverride), so configs from older builds load unchanged, and the PluginHub
+    // build, which reads only CameraRelativeSteering, still reads a config this build saved.
+    public static CameraSteering SteeringFrom(bool cameraRelative, bool stepAside) =>
+        !cameraRelative ? CameraSteering.Off
+        : stepAside ? CameraSteering.OnStepsAsideForFlightAssist
+        : CameraSteering.AlwaysOn;
+
+    // The saved values for a choice. Off leaves stepAside as it was.
+    public static void SavedValues(CameraSteering steering, ref bool cameraRelative, ref bool stepAside)
+    {
+        cameraRelative = steering != CameraSteering.Off;
+        if (cameraRelative)
+            stepAside = steering == CameraSteering.OnStepsAsideForFlightAssist;
+    }
 
     public static string Label(MouseMode mode) => mode switch
     {

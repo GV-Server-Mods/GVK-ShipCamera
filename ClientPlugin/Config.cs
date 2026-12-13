@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Xml.Serialization;
 using ClientPlugin.Settings;
 using ClientPlugin.Settings.Elements;
 using ClientPlugin.Settings.Tools;
@@ -18,8 +19,8 @@ public class Config : INotifyPropertyChanged
     private bool enabled = true;
     private MouseMode mode = MouseMode.FreeLookOnAlt;
     private bool cameraRelativeSteering = true;
-    // Owner, 2026-12-13: flight-assist compatibility, with a toggle. A config saved before this
-    // setting existed has no value for it, and XmlSerializer keeps this default: on.
+    // Owner, 2026-12-13: flight-assist compatibility (Steering). A config saved before this value
+    // existed has none, and XmlSerializer keeps this default: on, so it loads as "steps aside".
     private bool stepAsideForGyroOverride = true;
     private bool returnToCenter = true;
     private bool attachedSizeLimit = true;
@@ -62,14 +63,30 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref mode, value);
     }
 
-    [Checkbox(label: "Camera-relative steering", description: "Free look on Alt.\nOn: the mouse turns the ship the way the camera sees it,\nso mouse up still raises the nose on screen\nwhen you fly upside down.\nOff: the mouse turns the ship in its own axes, as in vanilla")]
+    // One dropdown over the two saved values below (MouseModes.SteeringFrom); not saved itself.
+    [XmlIgnore]
+    [Dropdown(label: "Camera-relative steering", description: "Free look on Alt.\nCamera-relative: the mouse turns the ship the way the camera\nsees it, so mouse up still raises the nose on screen\nwhen you fly upside down.\nOff: the mouse turns the ship in its own axes, as in vanilla.\nAlways on: camera-relative, even while a flight-assist\nscript or mod steers through gyro override.\nOn, steps aside for flight assist (default): camera-relative,\nbut as in vanilla while a gyro on your grid has override on,\nso the assist isn't handed extra roll")]
+    public CameraSteering Steering
+    {
+        get => MouseModes.SteeringFrom(cameraRelativeSteering, stepAsideForGyroOverride);
+        set
+        {
+            bool cameraRelative = cameraRelativeSteering, stepAside = stepAsideForGyroOverride;
+            MouseModes.SavedValues(value, ref cameraRelative, ref stepAside);
+            CameraRelativeSteering = cameraRelative;
+            StepAsideForGyroOverride = stepAside;
+            OnPropertyChanged(nameof(Steering));
+        }
+    }
+
+    // Saved values behind Steering, kept under their old names: older configs load unchanged, and
+    // the PluginHub build (which reads only this one) still reads a config this build saved.
     public bool CameraRelativeSteering
     {
         get => cameraRelativeSteering;
         set => SetField(ref cameraRelativeSteering, value);
     }
 
-    [Checkbox(label: "Step aside for flight assist (gyro override)", description: "Camera-relative steering.\nOn: while a gyro on your grid has override on\n(a flight-assist script or mod is steering),\nthe mouse turns the ship in its own axes, as in vanilla,\nso the assist isn't handed extra roll.\nOff: camera-relative steering stays on\neven while a gyro override is on")]
     public bool StepAsideForGyroOverride
     {
         get => stepAsideForGyroOverride;

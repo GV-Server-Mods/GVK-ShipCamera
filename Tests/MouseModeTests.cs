@@ -39,18 +39,53 @@ public class MouseModeTests
     }
 
     // Owner, 2026-12-13: a flight assist steering by gyro override gets the mouse in the hull's axes, as
-    // vanilla, unless "Step aside for flight assist" is off; a seat that isn't flying never steers.
+    // vanilla, with "on, steps aside"; a seat that isn't flying never steers.
     [Theory]
-    [InlineData(true, true, false, true)]
-    [InlineData(true, true, true, false)]
-    [InlineData(true, false, false, true)]
-    [InlineData(true, false, true, true)]
-    [InlineData(false, true, false, false)]
-    [InlineData(false, true, true, false)]
-    [InlineData(false, false, false, false)]
-    [InlineData(false, false, true, false)]
-    public void CameraRelativeSteeringStepsAsideForGyroOverride(bool flying, bool stepAside, bool gyrosOverridden, bool expected) =>
-        Assert.Equal(expected, MouseModes.SteersRelativeToCamera(flying, stepAside, gyrosOverridden));
+    [InlineData(true, CameraSteering.Off, false, false)]
+    [InlineData(true, CameraSteering.Off, true, false)]
+    [InlineData(true, CameraSteering.AlwaysOn, false, true)]
+    [InlineData(true, CameraSteering.AlwaysOn, true, true)]
+    [InlineData(true, CameraSteering.OnStepsAsideForFlightAssist, false, true)]
+    [InlineData(true, CameraSteering.OnStepsAsideForFlightAssist, true, false)]
+    [InlineData(false, CameraSteering.Off, false, false)]
+    [InlineData(false, CameraSteering.Off, true, false)]
+    [InlineData(false, CameraSteering.AlwaysOn, false, false)]
+    [InlineData(false, CameraSteering.AlwaysOn, true, false)]
+    [InlineData(false, CameraSteering.OnStepsAsideForFlightAssist, false, false)]
+    [InlineData(false, CameraSteering.OnStepsAsideForFlightAssist, true, false)]
+    public void CameraRelativeSteeringFollowsTheSetting(bool flying, CameraSteering steering, bool gyrosOverridden, bool expected) =>
+        Assert.Equal(expected, MouseModes.SteersRelativeToCamera(flying, steering, gyrosOverridden));
+
+    // Old configs: camera-relative off = Off; on with step-aside on (or missing, which loads as on) =
+    // steps aside; on with step-aside off = always on.
+    [Theory]
+    [InlineData(false, true, CameraSteering.Off)]
+    [InlineData(false, false, CameraSteering.Off)]
+    [InlineData(true, true, CameraSteering.OnStepsAsideForFlightAssist)]
+    [InlineData(true, false, CameraSteering.AlwaysOn)]
+    public void OldSavedValuesMapToTheDropdown(bool cameraRelative, bool stepAside, CameraSteering expected) =>
+        Assert.Equal(expected, MouseModes.SteeringFrom(cameraRelative, stepAside));
+
+    // Picking a choice saves values that read back as that choice, and the PluginHub build, which reads
+    // only the camera-relative value, sees it off exactly when the choice is Off.
+    [Theory]
+    [InlineData(CameraSteering.Off)]
+    [InlineData(CameraSteering.AlwaysOn)]
+    [InlineData(CameraSteering.OnStepsAsideForFlightAssist)]
+    public void EveryChoiceRoundTripsThroughTheSavedValues(CameraSteering steering)
+    {
+        foreach (var startStepAside in new[] { false, true })
+        {
+            bool cameraRelative = true, stepAside = startStepAside;
+            MouseModes.SavedValues(steering, ref cameraRelative, ref stepAside);
+            Assert.Equal(steering, MouseModes.SteeringFrom(cameraRelative, stepAside));
+            Assert.Equal(steering != CameraSteering.Off, cameraRelative);
+        }
+    }
+
+    [Fact]
+    public void DropdownListsTheChoicesInOrder() =>
+        Assert.Equal(new[] { "Off", "AlwaysOn", "OnStepsAsideForFlightAssist" }, System.Enum.GetNames(typeof(CameraSteering)));
 
     [Fact]
     public void EveryModeHasItsOwnLabel()
