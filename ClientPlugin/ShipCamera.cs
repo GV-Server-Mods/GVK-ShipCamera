@@ -270,6 +270,8 @@ internal static class ShipCamera
                 PitchMax = Config.PitchMax,
                 ChasePitch = Config.ChasePitch,
                 ReturnToCenter = Config.ReturnToCenter,
+                Framing = Config.LookUpFraming,
+                FramingBlend = Config.LookUpBlend,
             },
             Fresh = fresh,
             Take = take,
@@ -378,19 +380,21 @@ internal static class ShipCamera
         var lengthAxis = CameraMath.Flatten(hull.Forward, up, -hull.Up);
         var widthAxis = Vector3D.Cross(lengthAxis, up);
         Measure(hull, out var centerOfMass, out var height, out var size, out var halfLength, out var halfWidth);
-        var top = Vector3D.Dot(centerOfMass, up) + height;
+        // Raised along the rig's pivot up, which eases between ups apart from the view (CameraRig.PlaceEaseSeconds).
+        var pivotUp = rig.PivotUp;
+        var top = Vector3D.Dot(centerOfMass, pivotUp) + height;
         // Ellipse orbit shaped by the grid, scaled so its long end matches the circle (shape 0%):
         // only the sides of a long ship come in.
         var scale = size / Math.Max(Math.Max(halfLength, halfWidth), 0.5);
         size = CameraMath.EllipseRadius(heading, lengthAxis, widthAxis, halfLength * scale, halfWidth * scale, Config.EllipseShape / 100f);
         // The pivot sits above the hull; a cast from the cockpit head (vanilla's cast origin) keeps it
         // under any ceiling, so the arm never starts on the far side of a roof.
-        var pivot = Collide(cockpit.GetHeadMatrix(true).Translation, CameraMath.Pivot(centerOfMass, up, top, Config.PivotLevel / 100f));
+        var pivot = Collide(cockpit.GetHeadMatrix(true).Translation, CameraMath.Pivot(centerOfMass, pivotUp, top, Config.PivotLevel / 100f));
         underground = IsUnderground(pivot);
         var distance = MathHelper.Clamp(size * zoom, MinDistance, MaxDistance);
         var look = CameraMath.Direction(heading, up, pitch);
         var floorPitch = FloorPitch(pivot, distance);
-        var orbit = CameraMath.Direction(heading, up, CameraMath.OrbitPitch(CameraMath.FramedPitch(pitch, Config.LookUpFraming, Config.LookUpBlend), floorPitch, Config.LookUpBlend));
+        var orbit = CameraMath.Direction(heading, up, CameraMath.OrbitPitch(rig.ArmPitch, floorPitch, Config.LookUpBlend));
         var desired = pivot - orbit * distance;
 
         // The lag runs in the grid's moving frame, so the camera never trails a fast ship.

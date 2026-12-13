@@ -51,6 +51,39 @@ internal static class Flights
             yield return plane.Fly(plane.Pitched < 360.0 - pullDeg * pullDeg / (2 * Accel) ? pullDeg : 0.0, 0.0);
     }
 
+    // A climb and back: pull up at pullDeg a second to 85 degrees nose up (into the loop view), hold
+    // half a second, push back down to level at the same rate (out of it), then fly level a second.
+    public static IEnumerable<MatrixD> Climb(double pullDeg)
+    {
+        var plane = new Plane(0.0);
+        var stage = 0;
+        var hold = 0;
+        var frames = (int)((2.0 * 85.0 / pullDeg + 2.5) * 60.0);
+        for (var i = 0; i < frames; i++)
+        {
+            double rate = 0.0;
+            if (stage == 0)
+            {
+                rate = pullDeg;
+                if (plane.Pitched >= 85.0 - pullDeg * pullDeg / (2 * Accel))
+                    stage = 1;
+            }
+            else if (stage == 1)
+            {
+                if (++hold > 30)
+                    stage = 2;
+            }
+            else if (stage == 2)
+            {
+                rate = -pullDeg;
+                if (plane.Pitched <= pullDeg * pullDeg / (2 * Accel))
+                    stage = 3;
+            }
+
+            yield return plane.Fly(stage == 1 || stage == 3 ? 0.0 : rate, 0.0);
+        }
+    }
+
     // A dive: push over to 85 degrees nose down, hold a moment, pull out to level.
     public static IEnumerable<MatrixD> Dive(double pullDeg, double bankDeg = 0.0)
     {

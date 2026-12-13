@@ -71,8 +71,9 @@ public class ChaseTests
         Assert.Equal(newLag, SteadyLag(turnDeg, NewChase), 1);
     }
 
+    // Owner, 2026-12-13: pitch lag the same as yaw's.
     [Fact]
-    public void PitchKeepsItsRate() => Assert.Equal(6f, CameraMath.PitchChaseRate);
+    public void PitchChasesAtTheYawRate() => Assert.Equal(CameraMath.YawChaseRate, CameraMath.PitchChaseRate);
 
     // On level ground a bump only pitches the rover, so the heading it chases never moves.
     [Fact]

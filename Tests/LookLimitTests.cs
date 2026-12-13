@@ -73,15 +73,15 @@ public class LookLimitTests
         Assert.Equal(Max, CameraMath.SoftLook(Max, 3f, Min, Max));
     }
 
-    // The chase target sweeps down past the look down limit at a dive's 120 degrees a second. The old
-    // hard clamp stopped the view from 70 degrees a second to none in one frame; the soft limit slows
-    // it over many frames (largest change 4.6 degrees a second in a frame). The sweep's own start isn't
-    // measured.
+    // The chase target sweeps down past the look down limit at a dive's 120 degrees a second. A hard
+    // clamp would stop the view from 114 degrees a second to none in one frame (70 at the old pitch
+    // chase rate of 6); the soft limit slows it over many frames (largest change 6.9 degrees a second
+    // in a frame, 4.6 at the old rate). The sweep's own start isn't measured.
     [Fact]
     public void ChaseSlowsIntoTheLimitInsteadOfStopping()
     {
-        Assert.True(Sweep(soft: false) > 65.0);
-        Assert.True(Sweep(soft: true) < 6.0);
+        Assert.True(Sweep(soft: false) > 100.0);
+        Assert.True(Sweep(soft: true) < 7.5);
     }
 
     private static double Sweep(bool soft)

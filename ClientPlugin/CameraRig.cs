@@ -41,6 +41,13 @@ public sealed class CameraRig
     // has no roll to make and keeps the one second.
     public const double TurnRollDegPerSec = 70.0;
 
+    // Owner, 2026-12-13: entering and leaving the loop view, the camera's place round the plane (the
+    // pivot's raise and the Look-up framing's drop of the arm) moved within the view's one-second
+    // turn, mostly in its first half: at full framing the plane shifted some 13 degrees on screen in
+    // about half a second. The place now has its own ease over this many seconds (a smoothstep), so
+    // it moves at under half that speed. Steady flight, in either view, is placed as before.
+    public const float PlaceEaseSeconds = 2f;
+
     // The blend's roll is followed while the rest of the turn is under 120 degrees and held once it
     // passes 150 (see Blend): the cosines of half those angles.
     public const double RollClearCos = 0.5;
@@ -52,6 +59,9 @@ public sealed class CameraRig
         public float PitchMax;
         public float ChasePitch;
         public bool ReturnToCenter;
+        // Look-up framing and its blend (CameraMath.FramedPitch), for ArmPitch.
+        public float Framing;
+        public float FramingBlend;
     }
 
     public struct Input
@@ -92,12 +102,25 @@ public sealed class CameraRig
     // The loop turn: progress 0 is the level camera, 1 the ship camera; speed in progress a second.
     private float progress;
     private float speed;
+    // The camera place's way from the level camera's (0) to the ship camera's (1): it follows
+    // progress at no more than 1 / PlaceEaseSeconds a second.
+    private float place;
+    // A jump in the place's framing when a turn starts before the place's ease has finished (a camera
+    // is re-aimed then): it is carried and fades out over PlaceEaseSeconds, so the place never jumps.
+    private float carry;
+    private float carryAge = PlaceEaseSeconds;
     private Vector3D levelHeading;
     private float levelPitch;
     private Vector3D shipHeading;
     private float shipPitch;
     private Vector3D levelTarget = Vector3D.Forward;
     private float levelNose;
+    // The level camera's nose target's rate (degrees a second) while it follows the hull, and whether
+    // it did last frame. When the target freezes for a loop turn it coasts to a stop from that rate
+    // (CoastNose) instead of stopping dead, which braked the view hard at the turn's first frame.
+    private float levelNoseRate;
+    private bool noseFollowed;
+    private bool noseFollowedLast;
     private MatrixD part = MatrixD.Identity;
     // The blend's last whole turn, its roll and the rest (see Blend), and the roll in degrees.
     private QuaternionD turn = QuaternionD.Identity;
@@ -121,6 +144,8 @@ public sealed class CameraRig
     {
         var hull = input.Hull;
         var lastUp = Up;
+        noseFollowedLast = noseFollowed && !(input.Fresh || input.Take);
+        noseFollowed = false;
         var wasOnPlanet = onPlanet;
         onPlanet = input.OnPlanet;
         if (onPlanet)
@@ -175,6 +200,16 @@ public sealed class CameraRig
             AimMain(input, hull, dt);
         }
 
+        if (fresh || !onPlanet || onPlanet != wasOnPlanet)
+        {
+            place = progress;
+            carry = 0f;
+        }
+        else
+            place += MathHelper.Clamp(progress - place, -dt / PlaceEaseSeconds, dt / PlaceEaseSeconds);
+
+        carryAge = Math.Min(carryAge + dt, PlaceEaseSeconds);
+        ArmPitch = Pitch - PlaceDrop(input.Settings) - carry * CarryLeft;
         lastHull = hull;
     }
 
@@ -229,7 +264,7 @@ public sealed class CameraRig
             if (!Maneuver)
             {
                 levelTarget = target;
-                levelNose = CameraMath.PitchOf(hull.Forward, Up);
+                FollowNose(CameraMath.PitchOf(hull.Forward, Up), dt);
             }
         }
         else
@@ -245,10 +280,12 @@ public sealed class CameraRig
         if (progress <= 0f)
         {
             // Into the loop: the level camera is the one on screen; the ship camera starts on the same view.
+            var before = PlaceDrop(input.Settings);
             levelHeading = Heading;
             levelPitch = Pitch;
             shipHeading = CameraMath.Flatten(look, lastHull.Up, lastHull.Forward);
             shipPitch = CameraMath.PitchOf(look, lastHull.Up);
+            Carry(before - PlaceDrop(input.Settings));
             speed = full;
             turn = rest = QuaternionD.Identity;
             twist = sweep = 0.0;
@@ -259,12 +296,14 @@ public sealed class CameraRig
             // trails behind the plane. With that lag the look can pass straight down in a dive out of
             // a loop, and a camera on gravity's up would then face backwards: the blend would roll
             // the picture over.
+            var before = PlaceDrop(input.Settings);
             shipHeading = Heading;
             shipPitch = Pitch;
             if (!input.FreeLook)
                 look = CameraMath.Direction(Heading, Up, ShipChasePitch(input.Settings));
             levelHeading = CameraMath.Flatten(look, gravityUp, LevelHeading(hull, gravityUp, Heading));
             levelPitch = CameraMath.PitchOf(look, gravityUp);
+            Carry(before - PlaceDrop(input.Settings));
             speed = -full;
             turn = rest = QuaternionD.Identity;
             twist = sweep = 0.0;
@@ -287,8 +326,10 @@ public sealed class CameraRig
         if (!Maneuver && speed <= 0f)
         {
             levelTarget = LevelHeading(hull, gravityUp, levelHeading);
-            levelNose = CameraMath.PitchOf(hull.Forward, gravityUp);
+            FollowNose(CameraMath.PitchOf(hull.Forward, gravityUp), dt);
         }
+        else
+            CoastNose(dt);
 
         Aim(ref levelHeading, ref levelPitch, gravityUp, levelTarget, levelNose, input, share < 0.5f, dt);
 
@@ -320,6 +361,53 @@ public sealed class CameraRig
             Up = hull.Up;
         }
     }
+
+    private void FollowNose(float nose, float dt)
+    {
+        levelNoseRate = noseFollowedLast && dt > 0f ? (nose - levelNose) / dt : 0f;
+        levelNose = nose;
+        noseFollowed = true;
+    }
+
+    // The frozen nose target keeps moving at its last rate, slowing at CameraMath.PitchChaseRate.
+    private void CoastNose(float dt)
+    {
+        levelNose += levelNoseRate * dt;
+        levelNoseRate *= (float)Math.Exp(-CameraMath.PitchChaseRate * dt);
+    }
+
+    // The pitch of the camera's orbit arm, with Look-up framing (CameraMath.FramedPitch).
+    public float ArmPitch { get; private set; }
+
+    // How far Look-up framing drops the arm below the view. Entering or leaving the loop view, each
+    // camera's drop (the camera not on screen keeps its last pitch) is blended by the place's ease
+    // (PlaceEaseSeconds), not by the blended pitch, which crossed the framing's ramp in a fraction of
+    // the turn.
+    private float PlaceDrop(Settings s)
+    {
+        if (!onPlanet || Easing)
+            return Drop(Pitch, s);
+
+        var level = Drop(progress <= 0f ? Pitch : levelPitch, s);
+        var ship = Drop(progress >= 1f ? Pitch : shipPitch, s);
+        return level + (ship - level) * Smoothstep(place);
+    }
+
+    private static float Drop(float pitch, Settings s) => pitch - CameraMath.FramedPitch(pitch, s.Framing, s.FramingBlend);
+
+    private float CarryLeft => 1f - Smoothstep(carryAge / PlaceEaseSeconds);
+
+    private void Carry(float jump)
+    {
+        carry = carry * CarryLeft + jump;
+        carryAge = 0f;
+    }
+
+    // The direction the pivot is raised along: the camera's up, but entering or leaving the loop view
+    // it eases from gravity's up to the ship's with the place (PlaceEaseSeconds). The blend is not
+    // normalised, so over the top, where the two ups are opposite, the raise shrinks through zero
+    // instead of flipping.
+    public Vector3D PivotUp => !onPlanet || Easing ? Up : gravityUp + (lastHull.Up - gravityUp) * Smoothstep(place);
 
     // A camera on the ship's up is carried with the hull, so its pitch would be locked to it. While
     // it chases (not in free look), it trails the hull's pitch this frame (CameraMath.PitchTrail) and

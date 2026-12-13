@@ -56,9 +56,9 @@ public class PitchLagTests
     private static float Last(List<float> pitches) => pitches[pitches.Count - 1];
 
     [Theory]
-    [InlineData(30.0, 5.0)]
-    [InlineData(90.0, 15.0)]
-    [InlineData(180.0, 30.0)]
+    [InlineData(30.0, 3.0)]
+    [InlineData(90.0, 9.0)]
+    [InlineData(180.0, 18.0)]
     public void SteadyPullLagsByRateOverChaseRate(double rate, double lag)
     {
         Assert.Equal(Chase - lag, Last(Fly(Pull(4.0, rate))), 2);
@@ -109,7 +109,7 @@ public class PitchLagTests
         for (var k = 0; k < 120; k++)
             flight.Add(last);
         var pitches = Fly(flight);
-        Assert.True(pitches[119] < Chase - 14f);
+        Assert.True(pitches[119] < Chase - 8f);
         Assert.Equal(Chase, Last(pitches), 2);
     }
 

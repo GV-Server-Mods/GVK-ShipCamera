@@ -393,10 +393,11 @@ public static class CameraMath
 
     // How fast the chase (free look on Alt, Alt released) closes the gap to the vehicle, per second:
     // a lag time constant of 1 / rate. Owner, 2026-12-13: the yaw lagged a turn like vanilla's, so it
-    // went from 6 to 10 (behind a steady 90 degrees per second turn by 8 degrees instead of 14). Pitch
-    // stays at 6, so a rover's nose bouncing over bumps doesn't shake the view.
+    // went from 6 to 10 (behind a steady 90 degrees per second turn by 8 degrees instead of 14). Owner,
+    // later that day: pitch lag the same as yaw's, everywhere, so pitch went from 6 to 10 as well. A
+    // rover's nose bouncing over bumps now moves the view a little more.
     public const float YawChaseRate = 10f;
-    public const float PitchChaseRate = 6f;
+    public const float PitchChaseRate = YawChaseRate;
 
     // One frame of the chase: the camera's level heading toward the target heading, and its view
     // pitch toward the target pitch.
