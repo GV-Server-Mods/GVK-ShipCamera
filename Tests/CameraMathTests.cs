@@ -224,6 +224,110 @@ public class CameraMathTests
         Assert.Equal(-0.75f, roll, 5);
     }
 
+    // Owner, 2026-12-13: the camera spun round the plane in a loop. The loop rule switches to the
+    // ship's up while the hull is inverted or its nose near vertical.
+    private static MatrixD Attitude(double noseUpDeg, double bankDeg) =>
+        MatrixD.CreateRotationZ(MathHelper.ToRadians(bankDeg)) * MatrixD.CreateRotationX(MathHelper.ToRadians(noseUpDeg));
+
+    private static bool Maneuvering(double noseUpDeg, double bankDeg, bool was = false)
+    {
+        var hull = Attitude(noseUpDeg, bankDeg);
+        return CameraMath.Maneuvering(hull.Up, hull.Forward, Up, was);
+    }
+
+    [Theory]
+    [InlineData(0.0, 0.0)]      // level flight
+    [InlineData(0.0, 60.0)]     // normal banked turn
+    [InlineData(0.0, -60.0)]
+    [InlineData(0.0, 90.0)]     // knife-edge
+    [InlineData(20.0, 70.0)]    // climbing banked turn
+    [InlineData(40.0, 0.0)]     // rover climbing a 40 degree slope
+    [InlineData(60.0, 0.0)]     // rover on a 60 degree slope
+    [InlineData(-60.0, 0.0)]    // rover down a 60 degree slope
+    [InlineData(0.0, 30.0)]     // rover across a 30 degree side slope
+    [InlineData(30.0, 30.0)]    // rover climbing across a slope
+    public void LevelBankedAndRoverAttitudesKeepGravityUp(double noseUpDeg, double bankDeg) =>
+        Assert.False(Maneuvering(noseUpDeg, bankDeg));
+
+    [Theory]
+    [InlineData(80.0, 0.0)]     // nose near vertical, climbing into a loop
+    [InlineData(-80.0, 0.0)]    // diving straight down
+    [InlineData(120.0, 0.0)]    // past vertical, over the top of a loop
+    [InlineData(0.0, 120.0)]    // rolled inverted
+    [InlineData(0.0, 180.0)]    // flying upside down
+    public void LoopsAndInvertedFlightUseTheShipsUp(double noseUpDeg, double bankDeg) =>
+        Assert.True(Maneuvering(noseUpDeg, bankDeg));
+
+    // The exit levels are lower than the entry ones, so a hull near a level doesn't flicker.
+    [Theory]
+    [InlineData(70.0, 0.0)]
+    [InlineData(0.0, 90.0)]
+    public void ExitLevelsAreBelowTheEntryLevels(double noseUpDeg, double bankDeg)
+    {
+        Assert.False(Maneuvering(noseUpDeg, bankDeg, was: false));
+        Assert.True(Maneuvering(noseUpDeg, bankDeg, was: true));
+    }
+
+    [Theory]
+    [InlineData(60.0, 0.0)]
+    [InlineData(0.0, 70.0)]
+    public void BelowTheExitLevelsTheLoopEnds(double noseUpDeg, double bankDeg) =>
+        Assert.False(Maneuvering(noseUpDeg, bankDeg, was: true));
+
+    private static bool RunManeuver(ref CameraMath.ManeuverLatch latch, bool maneuvering, int frames)
+    {
+        var switched = false;
+        for (var i = 0; i < frames; i++)
+            switched |= CameraMath.UpdateManeuver(ref latch, maneuvering, 1f / 60f, CameraMath.ManeuverHoldSeconds);
+        return switched;
+    }
+
+    [Fact]
+    public void LoopRuleWaitsForTheHoldBothWays()
+    {
+        var latch = new CameraMath.ManeuverLatch();
+        Assert.False(RunManeuver(ref latch, true, 25));
+        Assert.False(latch.On);
+        Assert.True(RunManeuver(ref latch, true, 10));
+        Assert.True(latch.On);
+
+        Assert.False(RunManeuver(ref latch, false, 25));
+        Assert.True(latch.On);
+        Assert.True(RunManeuver(ref latch, false, 10));
+        Assert.False(latch.On);
+    }
+
+    [Fact]
+    public void BriefAttitudeDoesNotSwitch()
+    {
+        var latch = new CameraMath.ManeuverLatch();
+        RunManeuver(ref latch, true, 25);
+        RunManeuver(ref latch, false, 1);
+        Assert.False(RunManeuver(ref latch, true, 25));
+        Assert.False(latch.On);
+    }
+
+    // Over the top of a loop the nose points back the way the plane came. Steering about the level
+    // camera's flipped heading reversed the pitch; the ship's own up keeps mouse up pulling the nose up.
+    [Fact]
+    public void OverTheTopMouseUpKeepsPullingTheNoseUp()
+    {
+        var hull = Attitude(120.0, 0.0);
+        var flippedHeading = CameraMath.Flatten(hull.Forward, Up, Forward);
+        CameraMath.CameraRelativeSteer(Mouse, Vector3D.Cross(flippedHeading, Up), Up, hull.Right, hull.Up, hull.Backward, out var levelRotation, out _);
+        Assert.Equal(-Mouse.X, levelRotation.X, 4);
+
+        var steerUp = CameraMath.SteeringUp(Up, hull.Up, maneuvering: true);
+        CameraMath.CameraRelativeSteer(Mouse, hull.Right, steerUp, hull.Right, hull.Up, hull.Backward, out var rotation, out var roll);
+        Assert.Equal(Mouse.X, rotation.X, 4);
+        Assert.Equal(Mouse.Y, rotation.Y, 4);
+        Assert.Equal(0f, roll, 4);
+    }
+
+    [Fact]
+    public void SteeringUpIsTheCamerasOutsideALoop() =>
+        Assert.Equal(Up, CameraMath.SteeringUp(Up, Vector3D.Right, maneuvering: false));
+
     [Fact]
     public void TopOfAnUprightBox() =>
         Assert.Equal(2.0, CameraMath.TopAlong(Up, Vector3D.Zero, Vector3D.Right, Vector3D.Up, Vector3D.Backward, new Vector3(1, 2, 3)), 6);

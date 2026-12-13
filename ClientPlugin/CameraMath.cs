@@ -128,6 +128,52 @@ public static class CameraMath
         return true;
     }
 
+    // Owner, 2026-12-13: in a backward loop the level camera spun round the plane, because the nose's
+    // direction across the ground flips as it passes straight up. While the hull is inverted or the
+    // nose is near vertical the camera uses the ship's up instead, as in space, and rolls over the top
+    // with the plane. Inverted means past 100 degrees, so a knife-edge bank doesn't count. The exit
+    // levels are lower than the entry ones, so a hull near a threshold doesn't switch back and forth.
+    public const double ManeuverTiltDeg = 100.0;
+    public const double ManeuverTiltExitDeg = 80.0;
+    public const double ManeuverNoseDeg = 75.0;
+    public const double ManeuverNoseExitDeg = 65.0;
+    public const float ManeuverHoldSeconds = 0.5f;
+
+    // True while the hull is inverted or its nose near vertical. was is the latched state, which picks
+    // the entry or the exit levels.
+    public static bool Maneuvering(Vector3D hullUp, Vector3D hullForward, Vector3D gravityUp, bool was)
+    {
+        var tilt = MathHelper.ToDegrees(Math.Acos(MathHelper.Clamp(Vector3D.Dot(hullUp, gravityUp), -1.0, 1.0)));
+        var nose = Math.Abs(PitchOf(hullForward, gravityUp));
+        return was
+            ? tilt > ManeuverTiltExitDeg || nose > ManeuverNoseExitDeg
+            : tilt > ManeuverTiltDeg || nose > ManeuverNoseDeg;
+    }
+
+    public struct ManeuverLatch
+    {
+        public bool On;
+        public float Pending;
+    }
+
+    // Follows the attitude rule once it has held for holdSeconds. Returns true on the frame it switches.
+    public static bool UpdateManeuver(ref ManeuverLatch latch, bool maneuvering, float dt, float holdSeconds)
+    {
+        latch.Pending = maneuvering != latch.On ? latch.Pending + dt : 0f;
+        if (latch.Pending < holdSeconds)
+            return false;
+
+        latch.On = maneuvering;
+        latch.Pending = 0f;
+        return true;
+    }
+
+    // The up camera-relative steering turns about: the ship's own as soon as the attitude rule fires
+    // (before the camera's up has finished turning to it), so mouse up keeps pulling the nose up over
+    // the top of a loop instead of reversing where the level camera would flip.
+    public static Vector3D SteeringUp(Vector3D cameraUp, Vector3D hullUp, bool maneuvering) =>
+        maneuvering ? hullUp : cameraUp;
+
     // Applies the shortest rotation that takes fromUp to toUp to v, so the camera's heading turns with
     // its up (a ship pitching in space) instead of being flattened onto the new level plane.
     public static Vector3D CarryWithUp(Vector3D v, Vector3D fromUp, Vector3D toUp)
