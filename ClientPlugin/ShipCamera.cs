@@ -127,6 +127,61 @@ internal static class ShipCamera
         return false;
     }
 
+    // Bank hold for camera-relative steering (CameraMath.BankHoldTurn): the bank when the mouse turn
+    // began, and when the mouse last steered.
+    private static double? bankStart;
+    private static int lastSteerFrame;
+
+    public static bool BankHoldPending => bankStart.HasValue;
+
+    public static void ForgetBank() => bankStart = null;
+
+    // Adds the bank hold to this frame's steering input. steering is true while the mouse steers;
+    // keysUsed is true while Q/E or key or gamepad steering is in. Only while the camera holds
+    // gravity's up and isn't turning between ups: in a loop or in space the camera's up is the ship's.
+    public static void HoldBank(bool steering, bool keysUsed, ref Vector2 rotation, ref float roll)
+    {
+        var frame = MySession.Static.GameplayFrameCounter;
+        if (steering)
+            lastSteerFrame = frame;
+
+        var seconds = (frame - lastSteerFrame) * Dt;
+        var physics = cockpit.CubeGrid.Physics;
+        if (!CameraMath.BankHoldActive(keysUsed, steering || bankStart.HasValue, seconds)
+            || !gravityUpUsed || cutElapsed < cutLength || physics == null)
+        {
+            bankStart = null;
+            return;
+        }
+
+        var hull = cockpit.WorldMatrix;
+        var bank = CameraMath.Bank(hull.Right, up);
+        if (bankStart == null)
+            bankStart = bank;
+
+        var turn = CameraMath.BankHoldTurn(hull.Right, up, physics.AngularVelocity, bank - bankStart.Value, FullAcceleration(cockpit.CubeGrid));
+        CameraMath.AddTurn(turn, hull.Right, hull.Up, hull.Backward, !steering, ref rotation, ref roll);
+    }
+
+    // The angular acceleration the gyros give at full input, as MyGridGyroSystem.UpdateGyros works it
+    // out (gyros under override don't count, as there).
+    private static double FullAcceleration(MyCubeGrid grid)
+    {
+        var gyros = grid.GridSystems?.GyroSystem?.Gyros;
+        if (gyros == null)
+            return 0.0;
+
+        var force = 0.0;
+        foreach (var gyro in gyros)
+        {
+            if (gyro.IsWorking && !gyro.GyroOverride)
+                force += gyro.MaxGyroForce;
+        }
+
+        var inertia = MyGridPhysicalGroupData.GetGroupSharedProperties(grid).InertiaTensor;
+        return CameraMath.FullAcceleration(force, Math.Max(Math.Max(inertia.M11, inertia.M22), inertia.M33));
+    }
+
     // Owner, 2026-12-06: a seat that isn't flying the grid (passenger seat, a second cockpit) uses
     // mouse on camera, since its mouse can't fly the ship; the saved mode is kept for the pilot.
     public static MouseMode Mode =>

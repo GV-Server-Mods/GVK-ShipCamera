@@ -59,6 +59,8 @@ public static class CameraMath
     // instead, keeping its axis, and its strongest part still gets full torque (owner, 2026-12-06,
     // runbook K17: mouse roll stays at full strength).
     public const float FullTorqueInput = 20f;
+    // Roll indicator per unit of turn about the cockpit's backward axis: 20 / 4 * 0.2 = 1 / 20 torque.
+    public const float RollPerTurn = 4f;
 
     public static void CameraRelativeSteer(Vector2 mouse, Vector3D cameraRight, Vector3D up,
         Vector3D hullRight, Vector3D hullUp, Vector3D hullBackward, out Vector2 rotation, out float roll)
@@ -70,7 +72,7 @@ public static class CameraMath
         var load = Math.Max(Math.Sqrt(pitch * pitch + yaw * yaw), Math.Abs(along)) / FullTorqueInput;
         var scale = load > 1.0 ? 1.0 / load : 1.0;
         rotation = new Vector2((float)(pitch * scale), (float)(yaw * scale));
-        roll = MathHelper.Clamp((float)(along * scale) / 4f, -5f, 5f);
+        roll = MathHelper.Clamp((float)(along * scale) / RollPerTurn, -5f, 5f);
     }
 
     // Which up the camera uses: gravity's on planets, the ship's in space, with a hard cut between
@@ -171,6 +173,65 @@ public static class CameraMath
     // into a pull-up (owner, 2026-12-13). With the ship's up (a loop) this is simply the ship's right.
     public static Vector3D SteeringRight(Vector3D hullHeading, Vector3D up, Vector3D fallback) =>
         Vector3D.Cross(Flatten(hullHeading, up, fallback), up);
+
+    // Bank hold (owner, 2026-12-13: a fast pitch and yaw flick left the ship badly banked). The mouse
+    // asks the gyros for an angular acceleration, but the ship's spin stays fixed in the world: as the
+    // ship yaws, the pitch spin it already has is left about the old wing line, which now points
+    // partly along the nose, so part of it becomes a roll nothing asked for. It keeps building after
+    // the mouse stops, while the ship coasts and the gyros brake the whole spin together. The hold
+    // opposes the spin about the level fore-and-aft axis and the bank drifted since the mouse turn
+    // began, for the turn and BankHoldSettleSeconds after it. It is written as an angular
+    // acceleration (a critically damped pull back to the starting bank) divided by the acceleration
+    // the gyros give at full input, so a light fighter and a heavy plane settle alike.
+    public const double BankRateGain = 24.0;
+    public const double BankAngleGain = 144.0;
+    // Indicator units: 0.8 of full roll, so the hold never takes all of the gyros.
+    public const double BankHoldCap = 16.0;
+    public const float BankHoldSettleSeconds = 0.6f;
+    // With the wings within about 6 degrees of vertical there is no level wing line to hold.
+    public const double BankHoldMinWingCos = 0.1;
+    // MyGridGyroSystem.UpdateGyros divides the gyro torque by the largest principal inertia, but never
+    // by less than this (its INV_TENSOR_MAX_LIMIT), and scales each axis by its inertia, so every
+    // axis gets the same acceleration at full input.
+    public const double GyroInertiaFloor = 125000.0;
+
+    public static double FullAcceleration(double gyroForce, double largestInertia) =>
+        gyroForce / Math.Max(largestInertia, GyroInertiaFloor);
+
+    // The wing line's tilt above the camera's level, in radians.
+    public static double Bank(Vector3D hullRight, Vector3D up) =>
+        Math.Asin(MathHelper.Clamp(Vector3D.Dot(hullRight, up), -1.0, 1.0));
+
+    // Q/E or key and gamepad steering take the bank over; otherwise the hold runs through a mouse turn
+    // and the settle time after it.
+    public static bool BankHoldActive(bool keysUsed, bool started, float secondsSinceMouse) =>
+        !keysUsed && started && secondsSinceMouse <= BankHoldSettleSeconds;
+
+    // The hold as a turn in indicator units, on the same world axes as CameraRelativeSteer's turn.
+    public static Vector3D BankHoldTurn(Vector3D hullRight, Vector3D up, Vector3D angularVelocity, double bankDrift, double fullAcceleration)
+    {
+        var axis = Vector3D.Cross(hullRight, up);
+        var length = axis.Length();
+        if (length < BankHoldMinWingCos || fullAcceleration <= 1e-6)
+            return Vector3D.Zero;
+
+        axis /= length;
+        var acceleration = BankRateGain * Vector3D.Dot(angularVelocity, axis) + BankAngleGain * bankDrift;
+        return axis * MathHelper.Clamp(FullTorqueInput * acceleration / fullAcceleration, -BankHoldCap, BankHoldCap);
+    }
+
+    // Adds a turn to the steering input in the cockpit's axes, as CameraRelativeSteer does, without
+    // its scaling: the game caps pitch and yaw together and the gyros cap roll on its own. rollOnly,
+    // for the settle after the mouse stops, keeps just the roll: MyGridGyroSystem brakes an axis only
+    // while its input is zero or against the spin, so hold input on pitch or yaw would let the ship
+    // coast on in its turn.
+    public static void AddTurn(Vector3D turn, Vector3D hullRight, Vector3D hullUp, Vector3D hullBackward, bool rollOnly,
+        ref Vector2 rotation, ref float roll)
+    {
+        if (!rollOnly)
+            rotation += new Vector2((float)Vector3D.Dot(turn, hullRight), (float)Vector3D.Dot(turn, hullUp));
+        roll += (float)(Vector3D.Dot(turn, hullBackward) / RollPerTurn);
+    }
 
     // Applies the shortest rotation that takes fromUp to toUp to v, so the camera's heading turns with
     // its up (a ship pitching in space) instead of being flattened onto the new level plane.

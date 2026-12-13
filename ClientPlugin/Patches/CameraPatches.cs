@@ -147,14 +147,22 @@ public static class MyShipControllerPatch
             rotationIndicator -= mouse;
             ShipCamera.AddLook(mouse);
         }
-        else if (mouse != Vector2.Zero && Config.Current.Steering is var steering && steering != CameraSteering.Off
+        else if ((mouse != Vector2.Zero || ShipCamera.BankHoldPending) && Config.Current.Steering is var steering && steering != CameraSteering.Off
                  && MouseModes.SteersRelativeToCamera(ShipCamera.IsFlying(__instance), steering,
                      steering == CameraSteering.OnUnlessGyroOverride && ShipCamera.GyrosOverridden(__instance)))
         {
-            ShipCamera.SteerFromCamera(mouse, out var rotation, out var roll);
+            // The bank hold keeps running a moment after the mouse stops, while the ship settles.
+            var keysUsed = rollIndicator != 0f || rotationIndicator != mouse;
+            var rotation = Vector2.Zero;
+            var roll = 0f;
+            if (mouse != Vector2.Zero)
+                ShipCamera.SteerFromCamera(mouse, out rotation, out roll);
+            ShipCamera.HoldBank(mouse != Vector2.Zero, keysUsed, ref rotation, ref roll);
             rotationIndicator += rotation - mouse;
             rollIndicator += roll;
         }
+        else
+            ShipCamera.ForgetBank();
     }
 
     [HarmonyFinalizer]
