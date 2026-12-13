@@ -103,6 +103,25 @@ internal static class ShipCamera
     public static bool IsFlying(MyShipController controller) =>
         controller.CubeGrid?.GridSystems?.ControlSystem?.GetShipController()?.ControllableEntity == controller;
 
+    // True while a working gyro on the controller's grid has override on: a script or mod is steering
+    // through the gyros (flight assists do) and reads the cockpit's input in the hull's own axes
+    // (owner, 2026-12-13: compatibility with flight-assist scripts). Runs on every steering update:
+    // the HashSet's struct enumerator allocates nothing. Override is synced to clients (MyGyro).
+    public static bool GyrosOverridden(MyShipController controller)
+    {
+        var gyros = controller.CubeGrid?.GridSystems?.GyroSystem?.Gyros;
+        if (gyros == null)
+            return false;
+
+        foreach (var gyro in gyros)
+        {
+            if (gyro.GyroOverride && gyro.IsWorking)
+                return true;
+        }
+
+        return false;
+    }
+
     // Owner, 2026-12-06: a seat that isn't flying the grid (passenger seat, a second cockpit) uses
     // mouse on camera, since its mouse can't fly the ship; the saved mode is kept for the pilot.
     public static MouseMode Mode =>

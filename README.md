@@ -30,9 +30,9 @@ Press **`/`** while piloting in third person to cycle the modes: free look on Al
 | Mouse on camera | Only aims the camera. The plugin keeps it from the gyros, so this works with gyros on. Keys and gamepad still rotate the ship. | Heading fixed in the world: turning the hull doesn't swing it. |
 | Vanilla | Flies the ship as in the unmodded game. | The game's own third-person camera. The plugin changes nothing until you press `/` again. |
 
-Vanilla also suits flight-assist scripts and mods that read the cockpit's mouse and roll input: in the other modes the plugin changes that input (camera-relative steering, or the mouse kept off the gyros).
+**Flight-assist scripts and mods.** Many fly the ship by turning on gyro override and reading the cockpit's mouse and roll input. While any working gyro on your grid has override on, camera-relative steering steps aside and the mouse goes to the cockpit as in vanilla, so the assist isn't handed an extra roll it didn't ask for. It comes back as soon as the override is off. Mouse on camera still keeps the mouse off the cockpit, since that is what the mode is for. For a script that still misbehaves, use Vanilla mode.
 
-Free look on Alt follows the hull because the mouse steers the hull there; mouse on camera stays world-fixed (owner, 2026-12-06). Camera-relative steering can be turned off in Settings; keys and gamepad always steer in the hull's own axes.
+Free look on Alt follows the hull because the mouse steers the hull there; mouse on camera stays world-fixed (owner, 2026-12-06). Camera-relative steering can be turned off in Settings, and it also pauses while a gyro override is on (see above); keys and gamepad always steer in the hull's own axes.
 
 `/` is unbound in vanilla and in WeaponCore, which uses Alt, Ctrl, Shift, R, Middle mouse, NumPad0, Decimal and Page Up/Down. Rebind it with **Mouse mode key** in Settings.
 

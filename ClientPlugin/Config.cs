@@ -59,7 +59,7 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref mode, value);
     }
 
-    [Checkbox(label: "Camera-relative steering", description: "Free look on Alt.\nOn: the mouse turns the ship the way the camera sees it,\nso mouse up still raises the nose on screen\nwhen you fly upside down.\nOff: the mouse turns the ship in its own axes, as in vanilla")]
+    [Checkbox(label: "Camera-relative steering", description: "Free look on Alt.\nOn: the mouse turns the ship the way the camera sees it,\nso mouse up still raises the nose on screen\nwhen you fly upside down.\nOff: the mouse turns the ship in its own axes, as in vanilla.\nWhile a gyro has override on (a flight-assist\nscript or mod is steering), the mouse works as in vanilla")]
     public bool CameraRelativeSteering
     {
         get => cameraRelativeSteering;

@@ -38,6 +38,15 @@ public class MouseModeTests
         Assert.NotEqual(MouseModes.Effective(saved, false), MouseModes.Effective(next, false));
     }
 
+    // Owner, 2026-12-13: a flight assist steering by gyro override gets the mouse in the hull's axes, as vanilla.
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    public void CameraRelativeSteeringStepsAsideForGyroOverride(bool flying, bool gyrosOverridden, bool expected) =>
+        Assert.Equal(expected, MouseModes.SteersRelativeToCamera(flying, gyrosOverridden));
+
     [Fact]
     public void EveryModeHasItsOwnLabel()
     {
