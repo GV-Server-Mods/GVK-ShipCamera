@@ -387,6 +387,21 @@ public static class CameraMath
     public static float Follow(float dt, float lagSeconds) =>
         lagSeconds <= 0f ? 1f : 1f - (float)Math.Exp(-dt / lagSeconds);
 
+    // How fast the chase (free look on Alt, Alt released) closes the gap to the vehicle, per second:
+    // a lag time constant of 1 / rate. Owner, 2026-12-13: the yaw lagged a turn like vanilla's, so it
+    // went from 6 to 10 (behind a steady 90 degrees per second turn by 8 degrees instead of 14). Pitch
+    // stays at 6, so a rover's nose bouncing over bumps doesn't shake the view.
+    public const float YawChaseRate = 10f;
+    public const float PitchChaseRate = 6f;
+
+    // One frame of the chase: the camera's level heading toward the target heading, and its view
+    // pitch toward the target pitch.
+    public static Vector3D ChaseHeading(Vector3D heading, Vector3D target, Vector3D up, float dt) =>
+        Flatten(Vector3D.Lerp(heading, target, Follow(dt, 1f / YawChaseRate)), up, heading);
+
+    public static float ChasePitch(float pitch, float target, float dt) =>
+        pitch + (target - pitch) * Follow(dt, 1f / PitchChaseRate);
+
     // Scroll up zooms in. The zoom is a multiple of the grid size.
     public static float Zoom(float zoom, int wheelDelta, float min, float max)
     {

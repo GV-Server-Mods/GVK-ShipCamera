@@ -36,7 +36,6 @@ internal static class ShipCamera
     private const float IndicatorToDegrees = 0.13f;
 
     private const float StartZoom = 3f;
-    private const float ChaseRate = 6f;
     private const float CameraRadius = 0.4f;
     private const float MinDistance = 4f;
     private const float MaxDistance = 200f;
@@ -433,10 +432,8 @@ internal static class ShipCamera
                 pitchOffset = 0f;
             }
 
-            var follow = CameraMath.Follow(Dt, 1f / ChaseRate);
-            var target = CameraMath.Yaw(hullHeading, up, yawOffset);
-            heading = CameraMath.Flatten(Vector3D.Lerp(heading, target, follow), up, heading);
-            pitch += (chasePitch + pitchOffset - pitch) * follow;
+            heading = CameraMath.ChaseHeading(heading, CameraMath.Yaw(hullHeading, up, yawOffset), up, Dt);
+            pitch = CameraMath.ChasePitch(pitch, chasePitch + pitchOffset, Dt);
         }
 
         pitch = CameraMath.ClampPitch(pitch, Config.PitchMin, Config.PitchMax);

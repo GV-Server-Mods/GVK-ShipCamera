@@ -13,7 +13,6 @@ namespace GvkShipCamera.Tests;
 public class LoopCameraTests
 {
     private const float Dt = 1f / 60f;
-    private const float ChaseRate = 6f;       // ShipCamera.ChaseRate
     private const float ChasePitch = -15f;    // Config defaults
     private const float PitchMin = -60f;
     private const float PitchMax = 85f;
@@ -121,9 +120,8 @@ public class LoopCameraTests
                 ? CameraMath.CutHeading(hull.Forward, up, cutAxis, cutAngle, p, heading)
                 : CameraMath.Flatten(hull.Forward, up, heading);
             var chasePitch = CameraMath.PitchOf(hull.Forward, up) + ChasePitch;
-            var follow = CameraMath.Follow(Dt, 1f / ChaseRate);
-            heading = CameraMath.Flatten(Vector3D.Lerp(heading, hullHeading, follow), up, heading);
-            pitch += (chasePitch - pitch) * follow;
+            heading = CameraMath.ChaseHeading(heading, hullHeading, up, Dt);
+            pitch = CameraMath.ChasePitch(pitch, chasePitch, Dt);
             pitch = CameraMath.ClampPitch(pitch, PitchMin, PitchMax);
 
             var view = View(heading, up, pitch);
