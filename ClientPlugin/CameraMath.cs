@@ -131,71 +131,45 @@ public static class CameraMath
     }
 
     // Owner, 2026-12-13: in a backward loop the level camera spun round the plane, because the nose's
-    // direction across the ground flips as it passes straight up. While the hull is inverted or the
-    // nose is near vertical the camera uses the ship's up instead, as in space, and rolls over the top
-    // with the plane. Inverted means past 100 degrees, so a knife-edge bank doesn't count. The exit
-    // levels are lower than the entry ones, so a hull near a threshold doesn't switch back and forth.
-    public const double ManeuverTiltDeg = 100.0;
-    public const double ManeuverTiltExitDeg = 80.0;
+    // direction across the ground flips as it passes straight up. Once the nose goes past 75 degrees
+    // above or below the horizon (a loop or a split-S), the camera uses the ship's up instead, as in
+    // space, and rolls over the top with the plane. It keeps the ship's up while the plane stays
+    // inverted after that, and leaves it once the plane is upright again (rolled under 80 degrees,
+    // nose under 65). A roll alone never switches: a barrel roll or inverted flight reached by rolling
+    // keeps the level horizon (owner, 2026-12-13: the switch yanked the camera in a barrel roll).
+    // The gap between the entry and exit levels keeps a hull near a level from switching back and
+    // forth; there is no timed wait (owner: "quick but smooth transitions").
     public const double ManeuverNoseDeg = 75.0;
     public const double ManeuverNoseExitDeg = 65.0;
-    // Owner, 2026-12-13: the camera hung for a second or two before switching (a 0.5 s hold, then a
-    // 1 s ease with the chase frozen). Entering now waits only long enough to skip a brief spike, and
-    // both loop cuts ease quickly while the camera keeps following the plane. Leaving still waits
-    // half a second upright; the camera follows the plane in the ship's up meanwhile, so that wait
-    // doesn't hang.
-    public const float ManeuverEnterHoldSeconds = 0.12f;
-    public const float ManeuverExitHoldSeconds = 0.5f;
-    public const float ManeuverCutSeconds = 0.35f;
+    public const double ManeuverTiltExitDeg = 80.0;
+    // How long the camera's up, and the mouse's steering axes with it, take to turn between gravity's
+    // up and the ship's up for a loop, as a smoothstep.
+    public const float ManeuverCutSeconds = 0.25f;
 
-    // True while the hull is inverted or its nose near vertical. was is the latched state, which picks
-    // the entry or the exit levels.
+    // was is the state on the last frame: it picks the entry rule (nose only) or the exit rule.
     public static bool Maneuvering(Vector3D hullUp, Vector3D hullForward, Vector3D gravityUp, bool was)
     {
-        var tilt = MathHelper.ToDegrees(Math.Acos(MathHelper.Clamp(Vector3D.Dot(hullUp, gravityUp), -1.0, 1.0)));
         var nose = Math.Abs(PitchOf(hullForward, gravityUp));
-        return was
-            ? tilt > ManeuverTiltExitDeg || nose > ManeuverNoseExitDeg
-            : tilt > ManeuverTiltDeg || nose > ManeuverNoseDeg;
+        if (!was)
+            return nose > ManeuverNoseDeg;
+
+        var tilt = MathHelper.ToDegrees(Math.Acos(MathHelper.Clamp(Vector3D.Dot(hullUp, gravityUp), -1.0, 1.0)));
+        return tilt > ManeuverTiltExitDeg || nose > ManeuverNoseExitDeg;
     }
 
-    public struct ManeuverLatch
-    {
-        public bool On;
-        public float Pending;
-    }
-
-    // Follows the attitude rule once it has held for enterSeconds (to switch on) or exitSeconds (to
-    // switch off). Returns true on the frame it switches.
-    public static bool UpdateManeuver(ref ManeuverLatch latch, bool maneuvering, float dt, float enterSeconds, float exitSeconds)
-    {
-        latch.Pending = maneuvering != latch.On ? latch.Pending + dt : 0f;
-        if (latch.Pending < (latch.On ? exitSeconds : enterSeconds))
-            return false;
-
-        latch.On = maneuvering;
-        latch.Pending = 0f;
-        return true;
-    }
-
-    // The up camera-relative steering turns about: the ship's own as soon as the attitude rule fires
-    // (before the camera's up has finished turning to it), so mouse up keeps pulling the nose up over
-    // the top of a loop instead of reversing where the level camera would flip.
-    // The hull's heading for the chase while a loop cut eases. Flattening the nose onto the eased up
-    // flips it 180 degrees when the nose is past that up's vertical (the start of a fast pull). The
-    // nose turned by the cut's remaining rotation lies square to the eased up on the side the plane
-    // came from: the level heading at the start of the cut, the ship's forward at its end.
+    // The hull's heading on the camera's up while a loop cut eases, for the chase and the mouse's
+    // steering axes. Flattening the nose onto the eased up flips it 180 degrees when the nose is past
+    // that up's vertical (a fast pull). The nose turned by the cut's remaining rotation lies square to
+    // the eased up on the side the plane came from: the level heading at the start of the cut, the
+    // ship's forward at its end.
     public static Vector3D CutHeading(Vector3D hullForward, Vector3D up, Vector3D axis, double angle, float progress, Vector3D fallback) =>
         Flatten(EaseUp(hullForward, axis, angle, progress), up, fallback);
 
-    public static Vector3D SteeringUp(Vector3D cameraUp, Vector3D hullUp, bool maneuvering) =>
-        maneuvering ? hullUp : cameraUp;
-
-    // The axis mouse up and down pitch about: the hull's right laid level on steerUp. The camera's own
-    // right lags the hull in a hard turn, and pitching about it mixed roll into a pull-up (owner,
-    // 2026-12-13). With the ship's up (a loop) this is simply the ship's right.
-    public static Vector3D SteeringRight(Vector3D hullForward, Vector3D steerUp, Vector3D fallback) =>
-        Vector3D.Cross(Flatten(hullForward, steerUp, fallback), steerUp);
+    // The axis mouse up and down pitch about: the hull's heading on the camera's up, turned to its
+    // right. The camera's own right lags the hull in a hard turn, and pitching about it mixed roll
+    // into a pull-up (owner, 2026-12-13). With the ship's up (a loop) this is simply the ship's right.
+    public static Vector3D SteeringRight(Vector3D hullHeading, Vector3D up, Vector3D fallback) =>
+        Vector3D.Cross(Flatten(hullHeading, up, fallback), up);
 
     // Applies the shortest rotation that takes fromUp to toUp to v, so the camera's heading turns with
     // its up (a ship pitching in space) instead of being flattened onto the new level plane.

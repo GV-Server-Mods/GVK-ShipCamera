@@ -225,7 +225,8 @@ public class CameraMathTests
     }
 
     // Owner, 2026-12-13: the camera spun round the plane in a loop. The loop rule switches to the
-    // ship's up while the hull is inverted or its nose near vertical.
+    // ship's up once the nose passes 75 degrees above or below the horizon, and back once the plane
+    // is upright again. A roll alone never switches (owner: a barrel roll yanked the camera).
     private static MatrixD Attitude(double noseUpDeg, double bankDeg) =>
         MatrixD.CreateRotationZ(MathHelper.ToRadians(bankDeg)) * MatrixD.CreateRotationX(MathHelper.ToRadians(noseUpDeg));
 
@@ -241,82 +242,138 @@ public class CameraMathTests
     [InlineData(0.0, -60.0)]
     [InlineData(0.0, 90.0)]     // knife-edge
     [InlineData(20.0, 70.0)]    // climbing banked turn
+    [InlineData(0.0, 120.0)]    // rolled past knife-edge
+    [InlineData(0.0, 180.0)]    // inverted by a roll
+    [InlineData(-20.0, 180.0)]
     [InlineData(40.0, 0.0)]     // rover climbing a 40 degree slope
     [InlineData(60.0, 0.0)]     // rover on a 60 degree slope
+    [InlineData(70.0, 0.0)]
     [InlineData(-60.0, 0.0)]    // rover down a 60 degree slope
     [InlineData(0.0, 30.0)]     // rover across a 30 degree side slope
     [InlineData(30.0, 30.0)]    // rover climbing across a slope
-    public void LevelBankedAndRoverAttitudesKeepGravityUp(double noseUpDeg, double bankDeg) =>
+    [InlineData(10.0, 180.0)]   // rover on its roof
+    public void LevelBankedRolledAndRoverAttitudesKeepGravityUp(double noseUpDeg, double bankDeg) =>
         Assert.False(Maneuvering(noseUpDeg, bankDeg));
 
     [Theory]
-    [InlineData(80.0, 0.0)]     // nose near vertical, climbing into a loop
-    [InlineData(-80.0, 0.0)]    // diving straight down
-    [InlineData(120.0, 0.0)]    // past vertical, over the top of a loop
-    [InlineData(0.0, 120.0)]    // rolled inverted
-    [InlineData(0.0, 180.0)]    // flying upside down
-    public void LoopsAndInvertedFlightUseTheShipsUp(double noseUpDeg, double bankDeg) =>
+    [InlineData(80.0, 0.0)]     // climbing into a loop
+    [InlineData(-80.0, 0.0)]    // diving into a split-S
+    [InlineData(-80.0, 180.0)]  // pulling down from inverted (split-S)
+    [InlineData(80.0, 40.0)]
+    public void NosePastTheLevelSwitchesAtOnce(double noseUpDeg, double bankDeg) =>
         Assert.True(Maneuvering(noseUpDeg, bankDeg));
 
-    // The exit levels are lower than the entry ones, so a hull near a level doesn't flicker.
+    // A full barrel roll with the nose wobbling 10 degrees never switches, in either direction.
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(-1.0)]
+    public void BarrelRollKeepsGravityUp(double direction)
+    {
+        var on = false;
+        for (var step = 0; step <= 360; step++)
+        {
+            on = Maneuvering(10.0 * Math.Sin(MathHelper.ToRadians(step * 2.0)), direction * step, on);
+            Assert.False(on, $"switched at roll {step}");
+        }
+    }
+
+    // A loop pitches the nose through 360 degrees: the ship's up from 75 degrees until the plane is
+    // upright again near the bottom.
+    [Fact]
+    public void LoopKeepsTheShipsUpUntilUpright()
+    {
+        var on = false;
+        for (var nose = 0; nose <= 360; nose++)
+        {
+            on = Maneuvering(nose, 0.0, on);
+            if (nose <= 75 || nose >= 300)
+                Assert.False(on, $"ship's up at nose {nose}");
+            else if (nose >= 76 && nose <= 290)
+                Assert.True(on, $"gravity's up at nose {nose}");
+        }
+    }
+
+    // Immelmann: half a loop, then a roll upright at the top. The ship's up holds while the plane is
+    // inverted and ends once it has rolled under 80 degrees from upright.
+    [Fact]
+    public void ImmelmannLeavesTheShipsUpWhenRolledUpright()
+    {
+        var on = false;
+        for (var nose = 0; nose <= 180; nose++)
+            on = Maneuvering(nose, 0.0, on);
+        Assert.True(on);
+
+        for (var roll = 0; roll <= 180; roll++)
+        {
+            on = Maneuvering(180.0, roll, on);
+            if (roll <= 95 || roll >= 105)
+                Assert.Equal(roll <= 95, on);
+        }
+    }
+
+    // The gap between entry and exit levels is the only guard against flicker: a nose wobbling round
+    // 75 degrees switches once, and one wobbling round 65 degrees after the loop switches back once.
+    [Fact]
+    public void WobbleNearALevelSwitchesOnce()
+    {
+        var on = false;
+        var switches = 0;
+        for (var i = 0; i < 40; i++)
+        {
+            var was = on;
+            on = Maneuvering(i % 2 == 0 ? 74.0 : 76.0, 0.0, on);
+            switches += on != was ? 1 : 0;
+        }
+        Assert.True(on);
+
+        for (var i = 0; i < 40; i++)
+        {
+            var was = on;
+            on = Maneuvering(i % 2 == 0 ? 64.0 : 66.0, 0.0, on);
+            switches += on != was ? 1 : 0;
+        }
+        Assert.False(on);
+        Assert.Equal(2, switches);
+    }
+
+    [Theory]
+    [InlineData(0.0, 0.0)]
+    [InlineData(60.0, 0.0)]
+    [InlineData(0.0, 70.0)]
+    public void UprightPlaneLeavesTheShipsUpAtOnce(double noseUpDeg, double bankDeg) =>
+        Assert.False(Maneuvering(noseUpDeg, bankDeg, was: true));
+
     [Theory]
     [InlineData(70.0, 0.0)]
     [InlineData(0.0, 90.0)]
-    public void ExitLevelsAreBelowTheEntryLevels(double noseUpDeg, double bankDeg)
-    {
-        Assert.False(Maneuvering(noseUpDeg, bankDeg, was: false));
+    [InlineData(0.0, 180.0)]
+    public void InvertedOrSteepAfterALoopKeepsTheShipsUp(double noseUpDeg, double bankDeg) =>
         Assert.True(Maneuvering(noseUpDeg, bankDeg, was: true));
-    }
 
-    [Theory]
-    [InlineData(60.0, 0.0)]
-    [InlineData(0.0, 70.0)]
-    public void BelowTheExitLevelsTheLoopEnds(double noseUpDeg, double bankDeg) =>
-        Assert.False(Maneuvering(noseUpDeg, bankDeg, was: true));
-
-    private static bool RunManeuver(ref CameraMath.ManeuverLatch latch, bool maneuvering, int frames)
-    {
-        var switched = false;
-        for (var i = 0; i < frames; i++)
-            switched |= CameraMath.UpdateManeuver(ref latch, maneuvering, 1f / 60f, CameraMath.ManeuverEnterHoldSeconds, CameraMath.ManeuverExitHoldSeconds);
-        return switched;
-    }
-
-    // Owner, 2026-12-13: the camera hung a second or two before switching. Entering waits 0.12 s
-    // (8 frames at 60 fps); leaving still waits half a second upright.
+    // Owner, 2026-12-13: "quick but smooth transitions". The loop cut eases in about a quarter second,
+    // smoothly: the up turns toward the ship's up a little more every step, never jumping.
     [Fact]
-    public void LoopRuleEntersFastAndLeavesAfterHalfASecond()
+    public void LoopCutIsQuickAndSmooth()
     {
-        var latch = new CameraMath.ManeuverLatch();
-        Assert.False(RunManeuver(ref latch, true, 6));
-        Assert.False(latch.On);
-        Assert.True(RunManeuver(ref latch, true, 3));
-        Assert.True(latch.On);
-
-        Assert.False(RunManeuver(ref latch, false, 25));
-        Assert.True(latch.On);
-        Assert.True(RunManeuver(ref latch, false, 10));
-        Assert.False(latch.On);
+        Assert.InRange(CameraMath.ManeuverCutSeconds, 0.2f, 0.3f);
+        var hull = Attitude(80.0, 0.0);
+        CameraMath.CutArc(Up, hull.Up, Forward, out var axis, out var angle);
+        var lastLeft = angle;
+        for (var step = 1; step <= 100; step++)
+        {
+            var easedUp = CameraMath.EaseUp(hull.Up, axis, angle, step / 100f);
+            var left = Math.Acos(MathHelper.Clamp(Vector3D.Dot(easedUp, hull.Up), -1.0, 1.0));
+            Assert.True(left <= lastLeft + 1e-9, $"turned back at step {step}");
+            Assert.True(lastLeft - left < angle * 0.02, $"jumped at step {step}");
+            lastLeft = left;
+        }
+        Assert.Equal(0.0, lastLeft, 4);
     }
-
-    [Fact]
-    public void BriefAttitudeDoesNotSwitch()
-    {
-        var latch = new CameraMath.ManeuverLatch();
-        Assert.False(RunManeuver(ref latch, true, 5));
-        RunManeuver(ref latch, false, 1);
-        Assert.False(RunManeuver(ref latch, true, 5));
-        Assert.False(latch.On);
-    }
-
-    // From the attitude to the camera fully on the ship's up: under half a second.
-    [Fact]
-    public void LoopCutFinishesWithinHalfASecond() =>
-        Assert.True(CameraMath.ManeuverEnterHoldSeconds + CameraMath.ManeuverCutSeconds <= 0.5f);
 
     // A fast pull: the nose is past vertical when the cut starts. Flattened onto gravity's up it points
     // back the way the plane came; the cut heading starts level on the plane's side, turns smoothly
-    // through the whole ease and ends on the ship's forward.
+    // through the whole ease and ends on the ship's forward. The mouse's pitch axis, laid on the same
+    // eased up, stays the ship's right, so pulling back keeps pulling the nose up through the ease.
     [Theory]
     [InlineData(100.0)]
     [InlineData(-100.0)]
@@ -336,6 +393,8 @@ public class CameraMathTests
             var cutHeading = CameraMath.CutHeading(hull.Forward, easedUp, axis, angle, progress, Forward);
             Assert.Equal(0.0, Vector3D.Dot(cutHeading, easedUp), 5);
             Assert.True(Vector3D.Dot(cutHeading, last) > 0.99, $"heading jumped at progress {progress}");
+            Assert.True(Vector3D.Distance(hull.Right, CameraMath.SteeringRight(cutHeading, easedUp, Forward)) < Eps,
+                $"pitch axis left the ship's right at progress {progress}");
             last = cutHeading;
         }
 
@@ -353,8 +412,8 @@ public class CameraMathTests
         CameraMath.CameraRelativeSteer(Mouse, Vector3D.Cross(flippedHeading, Up), Up, hull.Right, hull.Up, hull.Backward, out var levelRotation, out _);
         Assert.Equal(-Mouse.X, levelRotation.X, 4);
 
-        var steerUp = CameraMath.SteeringUp(Up, hull.Up, maneuvering: true);
-        CameraMath.CameraRelativeSteer(Mouse, hull.Right, steerUp, hull.Right, hull.Up, hull.Backward, out var rotation, out var roll);
+        var right = CameraMath.SteeringRight(hull.Forward, hull.Up, Forward);
+        CameraMath.CameraRelativeSteer(Mouse, right, hull.Up, hull.Right, hull.Up, hull.Backward, out var rotation, out var roll);
         Assert.Equal(Mouse.X, rotation.X, 4);
         Assert.Equal(Mouse.Y, rotation.Y, 4);
         Assert.Equal(0f, roll, 4);
@@ -389,10 +448,6 @@ public class CameraMathTests
         var right = CameraMath.SteeringRight(hull.Forward, hull.Up, Forward);
         Assert.True(Vector3D.Distance(hull.Right, right) < Eps);
     }
-
-    [Fact]
-    public void SteeringUpIsTheCamerasOutsideALoop() =>
-        Assert.Equal(Up, CameraMath.SteeringUp(Up, Vector3D.Right, maneuvering: false));
 
     [Fact]
     public void TopOfAnUprightBox() =>

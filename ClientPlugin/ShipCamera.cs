@@ -74,9 +74,8 @@ internal static class ShipCamera
     private static double ownRadius;
     private static bool underground;
     private static CameraMath.UpLatch upLatch;
-    private static CameraMath.ManeuverLatch maneuver;
-    private static bool maneuvering;
-    private static bool maneuverPending;
+    private static bool maneuver;
+    private static float? maneuverCutProgress;
     private static bool gravityUpUsed;
     private static bool cutIsManeuver;
     private static Vector3D cutAxis;
@@ -190,11 +189,8 @@ internal static class ShipCamera
             nextGroupRefresh = 0;
         }
 
-        // While the loop rule waits, the nose can pass vertical and its direction across the level plane
-        // flip, so the chase holds the view for that short wait. During a loop cut it chases the nose
-        // turned with the cut (CameraMath.CutHeading), which doesn't flip.
-        var cutProgress = easing && cutIsManeuver ? cutElapsed / cutLength : (float?)null;
-        Aim(up, maneuverPending, cutProgress);
+        maneuverCutProgress = easing && cutIsManeuver ? cutElapsed / cutLength : (float?)null;
+        Aim(up);
         Place(spectator, up, snap);
         return true;
     }
@@ -215,9 +211,9 @@ internal static class ShipCamera
     }
 
     // Gravity's up on planets, the cockpit's up in space, with a hard cut between (CameraMath.UpLatch).
-    // On planets in free look on Alt, also the cockpit's up while the hull loops or flies inverted
-    // (CameraMath.Maneuvering); mouse on camera keeps gravity's up, since its heading never follows the
-    // hull. cut is true on the frame the camera switches.
+    // On planets in free look on Alt, also the cockpit's up through a loop (CameraMath.Maneuvering);
+    // mouse on camera keeps gravity's up, since its heading never follows the hull. cut is true on the
+    // frame the camera switches.
     private static Vector3D UpFor(MyCockpit controlled, Vector3 gravity, bool fresh, out bool cut)
     {
         var strength = gravity.Length();
@@ -231,19 +227,13 @@ internal static class ShipCamera
         var onPlanet = upLatch.Gravity && strength > 1e-4f;
         var gravityUp = onPlanet ? (Vector3D)(-gravity / strength) : hull.Up;
         var chasing = MouseModes.Effective(Config.Mode, IsFlying(controlled)) == MouseMode.FreeLookOnAlt;
-        var wasManeuver = maneuver.On;
-        var attitude = onPlanet && chasing && CameraMath.Maneuvering(hull.Up, hull.Forward, gravityUp, maneuver.On);
-        if (fresh || !onPlanet || !chasing)
-            maneuver = new CameraMath.ManeuverLatch { On = attitude };
-        else
-            CameraMath.UpdateManeuver(ref maneuver, attitude, Dt, CameraMath.ManeuverEnterHoldSeconds, CameraMath.ManeuverExitHoldSeconds);
-        maneuvering = attitude || maneuver.On;
-        maneuverPending = attitude && !maneuver.On;
+        var wasManeuver = maneuver;
+        maneuver = onPlanet && chasing && CameraMath.Maneuvering(hull.Up, hull.Forward, gravityUp, !fresh && maneuver);
 
-        var useGravity = onPlanet && !maneuver.On;
+        var useGravity = onPlanet && !maneuver;
         cut = !fresh && useGravity != gravityUpUsed;
         if (cut)
-            cutIsManeuver = maneuver.On != wasManeuver;
+            cutIsManeuver = maneuver != wasManeuver;
         gravityUpUsed = useGravity;
         return useGravity ? gravityUp : hull.Up;
     }
@@ -326,13 +316,20 @@ internal static class ShipCamera
         pitch = CameraMath.PitchOf(look, toUp);
     }
 
-    private static void Aim(Vector3D up, bool holdChase, float? cutProgress)
+    // The hull's heading on the camera's up. During a loop cut it is the nose turned with the cut
+    // (CameraMath.CutHeading), which doesn't flip when the nose is past the eased up's vertical.
+    private static Vector3D HullHeading(MatrixD hull)
+    {
+        return maneuverCutProgress is float progress
+            ? CameraMath.CutHeading(hull.Forward, up, cutAxis, cutAngle, progress, heading)
+            : CameraMath.Flatten(hull.Forward, up, heading);
+    }
+
+    private static void Aim(Vector3D up)
     {
         heading = CameraMath.Flatten(heading, up, heading);
         var hull = cockpit.WorldMatrix;
-        var hullHeading = cutProgress is float progress
-            ? CameraMath.CutHeading(hull.Forward, up, cutAxis, cutAngle, progress, heading)
-            : CameraMath.Flatten(hull.Forward, up, heading);
+        var hullHeading = HullHeading(hull);
         var chasePitch = CameraMath.PitchOf(hull.Forward, up) + Config.ChasePitch;
         var freeLook = Mode == MouseMode.MouseOnCamera || MyInput.Static.IsLookAround();
         if (freeLook)
@@ -341,7 +338,7 @@ internal static class ShipCamera
             pitch -= pendingLook.X * degrees;
             heading = CameraMath.Yaw(heading, up, -pendingLook.Y * degrees);
         }
-        else if (!holdChase)
+        else
         {
             // Free look on Alt with Alt released: chase the hull, or the angle left from free look.
             if (Config.ReturnToCenter)
@@ -588,15 +585,14 @@ internal static class ShipCamera
 
     // Mouse steering for free look on Alt, turned into the cockpit's axes so the mouse turns the
     // ship as the camera sees it, even upside down. Pitch is about the hull's level right, not the
-    // lagging camera's, so a pull-up in a hard turn doesn't roll the ship. Through a loop it steers in the cockpit's own frame
-    // from the moment the loop rule sees the attitude, before the camera's cut, so pulling back keeps
-    // pulling the nose up over the top.
+    // lagging camera's, so a pull-up in a hard turn doesn't roll the ship. It uses the camera's up,
+    // so in a loop its axes turn to the cockpit's with the same ease as the view, and pulling back
+    // keeps pulling the nose up over the top.
     public static void SteerFromCamera(Vector2 mouse, out Vector2 rotation, out float roll)
     {
         var hull = cockpit.WorldMatrix;
-        var steerUp = CameraMath.SteeringUp(up, hull.Up, maneuvering);
-        var right = CameraMath.SteeringRight(hull.Forward, steerUp, heading);
-        CameraMath.CameraRelativeSteer(mouse, right, steerUp, hull.Right, hull.Up, hull.Backward, out rotation, out roll);
+        var right = CameraMath.SteeringRight(HullHeading(hull), up, heading);
+        CameraMath.CameraRelativeSteer(mouse, right, up, hull.Right, hull.Up, hull.Backward, out rotation, out roll);
     }
 
     private static Vector3D AboveGround(Vector3D position)
