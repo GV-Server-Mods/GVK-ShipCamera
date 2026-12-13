@@ -52,12 +52,25 @@ public static class CameraMath
     // camera's level right, whatever the hull's roll. The result is in the cockpit's own axes.
     // MyShipController.MoveAndRotate torques the gyros by -rotation / 20 about Right and Up and
     // -roll * 0.2 about Backward, hence roll = backward component / 4.
+    // It caps pitch and yaw together at full torque (rotation / 20 kept inside a circle of 1), and
+    // the gyros cap roll on its own (MyGridGyroSystem clamps each axis to 1). On a hard flick with
+    // the nose pitched, one cap hit first and the ship turned about a tilted axis, so the roll fell
+    // behind the yaw and the bank drifted (owner, 2026-12-13). The whole turn is scaled down
+    // instead, keeping its axis, and its strongest part still gets full torque (owner, 2026-12-06,
+    // runbook K17: mouse roll stays at full strength).
+    public const float FullTorqueInput = 20f;
+
     public static void CameraRelativeSteer(Vector2 mouse, Vector3D cameraRight, Vector3D up,
         Vector3D hullRight, Vector3D hullUp, Vector3D hullBackward, out Vector2 rotation, out float roll)
     {
         var turn = cameraRight * mouse.X + up * mouse.Y;
-        rotation = new Vector2((float)Vector3D.Dot(turn, hullRight), (float)Vector3D.Dot(turn, hullUp));
-        roll = MathHelper.Clamp((float)Vector3D.Dot(turn, hullBackward) / 4f, -5f, 5f);
+        var pitch = Vector3D.Dot(turn, hullRight);
+        var yaw = Vector3D.Dot(turn, hullUp);
+        var along = Vector3D.Dot(turn, hullBackward);
+        var load = Math.Max(Math.Sqrt(pitch * pitch + yaw * yaw), Math.Abs(along)) / FullTorqueInput;
+        var scale = load > 1.0 ? 1.0 / load : 1.0;
+        rotation = new Vector2((float)(pitch * scale), (float)(yaw * scale));
+        roll = MathHelper.Clamp((float)(along * scale) / 4f, -5f, 5f);
     }
 
     // Which up the camera uses: gravity's on planets, the ship's in space, with a hard cut between

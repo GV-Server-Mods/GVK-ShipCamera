@@ -173,6 +173,48 @@ public class CameraMathTests
         Assert.Equal(new Vector2(-3f, 2f), rotation);
     }
 
+    // The gyro torque the game makes from the input, in the hull's axes: MyShipController.MoveAndRotate
+    // keeps -rotation / 20 inside a circle of 1 and takes -roll * 0.2; MyGridGyroSystem clamps each axis to 1.
+    private static Vector3D GameTorque(Vector2 rotation, float roll, Vector3D right, Vector3D up, Vector3D backward)
+    {
+        var pitchYaw = Vector2.ClampToSphere(rotation / CameraMath.FullTorqueInput, 1f);
+        var local = Vector3.Clamp(new Vector3(-pitchYaw.X, -pitchYaw.Y, -roll * 0.2f), -Vector3.One, Vector3.One);
+        return right * local.X + up * local.Y + backward * local.Z;
+    }
+
+    // Owner, 2026-12-13: yawing hard with the nose up or down, the roll fell behind and the bank drifted.
+    // A hard flick still turns about gravity's up, at full torque on its strongest axis.
+    [Theory]
+    [InlineData(20.0, 60f)]
+    [InlineData(45.0, 60f)]
+    [InlineData(70.0, 60f)]
+    [InlineData(-20.0, 60f)]
+    [InlineData(-45.0, -60f)]
+    [InlineData(-70.0, 60f)]
+    [InlineData(70.0, 25f)]
+    public void HardYawWithPitchTurnsAboutGravityUp(double noseUpDeg, float yaw)
+    {
+        var hull = MatrixD.CreateRotationX(MathHelper.ToRadians(noseUpDeg));
+        CameraMath.CameraRelativeSteer(new Vector2(0f, yaw), Vector3D.Right, Up, hull.Right, hull.Up, hull.Backward, out var rotation, out var roll);
+        var torque = GameTorque(rotation, roll, hull.Right, hull.Up, hull.Backward);
+
+        var axis = Vector3D.Normalize(torque);
+        Assert.True(Vector3D.Cross(axis, Up).Length() < 1e-5, $"turn axis {axis} is off gravity's up");
+        var local = new Vector3D(Vector3D.Dot(torque, hull.Right), Vector3D.Dot(torque, hull.Up), Vector3D.Dot(torque, hull.Backward));
+        Assert.Equal(1.0, Math.Max(Math.Abs(local.Y), Math.Abs(local.Z)), 5);
+        Assert.InRange(roll, -5f, 5f);
+    }
+
+    // Below full torque nothing is scaled: a gentle turn steers exactly as before.
+    [Fact]
+    public void GentleYawWithPitchIsNotScaled()
+    {
+        var hull = MatrixD.CreateRotationX(MathHelper.ToRadians(45.0));
+        CameraMath.CameraRelativeSteer(new Vector2(0f, 10f), Vector3D.Right, Up, hull.Right, hull.Up, hull.Backward, out var rotation, out var roll);
+        Assert.Equal(10.0 * Math.Cos(Math.PI / 4), rotation.Y, 4);
+        Assert.Equal(-10.0 * Math.Sin(Math.PI / 4) / 4.0, roll, 4);
+    }
+
     // Nose straight up: turning about gravity's up is a roll for the hull, at the gyro scale.
     [Fact]
     public void NoseUpHullYawsWithRoll()
