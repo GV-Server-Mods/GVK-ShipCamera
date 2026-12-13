@@ -15,19 +15,22 @@ Made for the GV: Deserts of Kharak server, and works on any server. The vanilla 
 - **The ground is a floor, and so is a deck.** Near the ground the camera stops at the ground plus a margin, measured from the terrain under it or whatever lies straight below the camera (a carrier deck, rock, dug terrain; your own grids don't count, and in space "below" is the ship's down), and holds there while only the view tilts up: you see the sky, not your hull. The look-up blend angle sets how gently it eases into that stop. It never climbs back up or slides in under the hull. Other grids and rock walls pull the camera in, as in vanilla. Grids docked by connector or locked by landing gear don't, unless they are static (a base or station) or, with **Only pass through smaller attached grids** on (the default), larger than your vehicle, such as a carrier you are parked on (its turrets and doors count as part of it). Ships docked at the same station as you aren't attached to you, so they still block. Attached grids also stay out of the orbit's size.
 - **Optional position lag; the view never lags.** Off by default. When set, the lag runs with the ship, so a fast ship isn't trailed.
 - **Alt + scroll zooms**, in multiples of the grid's size, so a rover and a carrier both frame well. The scroll wheel alone stays with WeaponCore, which cycles targets with it.
-- **Vanilla elsewhere:** in first person, at turret controls and in camera blocks.
+- **Vanilla elsewhere:** in first person, at turret controls, in camera blocks and in spectator view, including spectator locked onto a grid.
 - **Other plugins:** No Forced Camera Zoom changes the same vanilla camera, so it has no effect while this camera drives a cockpit; it still works everywhere else.
 
 The cockpit stays the game's camera controller, so WeaponCore's reticle, click-to-target and manual turret aim keep working and aim where the camera looks.
 
 ## Mouse modes
 
-Press **`/`** while piloting to switch modes. A note on screen shows the new mode. A seat that isn't flying the ship (a passenger seat, or a cockpit while another one has control) always uses mouse on camera, since its mouse can't steer; your chosen mode is kept for when you fly.
+Press **`/`** while piloting in third person to cycle the modes: free look on Alt, mouse on camera, vanilla, and back to free look on Alt. A note on screen shows the new mode. A seat that isn't flying the ship (a passenger seat, or a cockpit while another one has control) uses mouse on camera, since its mouse can't steer, or vanilla if you pick it; there `/` switches between those two, and your chosen mode is kept for when you fly.
 
 | Mode | Mouse | Camera |
 |---|---|---|
 | Free look on Alt (default) | Flies the ship relative to the camera: left and right turn about the camera's up (gravity's up on planets), up and down pitch about the camera's right, even when the hull is rolled or upside down. Hold Alt to aim the camera instead. | Follows the hull's heading; while Alt is held its heading is fixed in the world. |
 | Mouse on camera | Only aims the camera. The plugin keeps it from the gyros, so this works with gyros on. Keys and gamepad still rotate the ship. | Heading fixed in the world: turning the hull doesn't swing it. |
+| Vanilla | Flies the ship as in the unmodded game. | The game's own third-person camera. The plugin changes nothing until you press `/` again. |
+
+Vanilla also suits flight-assist scripts and mods that read the cockpit's mouse and roll input: in the other modes the plugin changes that input (camera-relative steering, or the mouse kept off the gyros).
 
 Free look on Alt follows the hull because the mouse steers the hull there; mouse on camera stays world-fixed (owner, 2026-12-06). Camera-relative steering can be turned off in Settings; keys and gamepad always steer in the hull's own axes.
 

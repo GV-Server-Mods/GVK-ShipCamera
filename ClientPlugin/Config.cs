@@ -9,12 +9,6 @@ using VRageMath;
 
 namespace ClientPlugin;
 
-public enum MouseMode
-{
-    FreeLookOnAlt,
-    MouseOnCamera,
-}
-
 public class Config : INotifyPropertyChanged
 {
     #region Options
@@ -58,7 +52,7 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref enabled, value);
     }
 
-    [Dropdown(label: "Mouse mode", description: "Free look on Alt: the mouse flies the ship;\nhold Alt to look around.\nMouse on camera: the mouse only moves the camera,\nand keys or a gamepad fly the ship.\nPassenger seats always use mouse on camera")]
+    [Dropdown(label: "Mouse mode", description: "Free look on Alt: the mouse flies the ship;\nhold Alt to look around.\nMouse on camera: the mouse only moves the camera,\nand keys or a gamepad fly the ship.\nVanilla: the game's own camera and controls;\nthe plugin changes nothing.\nPassenger seats use mouse on camera, or vanilla")]
     public MouseMode Mode
     {
         get => mode;
@@ -86,7 +80,7 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref attachedSizeLimit, value);
     }
 
-    [Keybind(label: "Mouse mode key", description: "Switches the mouse mode while you sit in a cockpit")]
+    [Keybind(label: "Mouse mode key", description: "Cycles the mouse mode while you sit in a cockpit in third person:\nfree look on Alt, mouse on camera, vanilla")]
     public Binding SwitchKey
     {
         get => switchKey;

@@ -87,12 +87,15 @@ internal static class ShipCamera
 
     private static Config Config => Config.Current;
 
-    // True while this camera drives the view for the given controller.
+    // True while this camera drives the view for the given controller. Every patch checks it, so in
+    // vanilla mode, first person and spectator (the camera controller is then the spectator, not the
+    // cockpit) the plugin changes nothing.
     public static bool IsDriving(MyShipController controller) =>
         cockpit != null
         && controller == cockpit
         && MySession.Static?.CameraController == cockpit
-        && !cockpit.IsInFirstPersonView;
+        && !cockpit.IsInFirstPersonView
+        && Mode != MouseMode.Vanilla;
 
     public static void AddLook(Vector2 rotationIndicator) => pendingLook += rotationIndicator;
 
@@ -100,10 +103,10 @@ internal static class ShipCamera
     public static bool IsFlying(MyShipController controller) =>
         controller.CubeGrid?.GridSystems?.ControlSystem?.GetShipController()?.ControllableEntity == controller;
 
-    // Owner, 2026-12-06: a seat that isn't flying the grid (passenger seat, a second cockpit) always
-    // uses mouse on camera, since its mouse can't fly the ship; the saved mode is kept for the pilot.
+    // Owner, 2026-12-06: a seat that isn't flying the grid (passenger seat, a second cockpit) uses
+    // mouse on camera, since its mouse can't fly the ship; the saved mode is kept for the pilot.
     public static MouseMode Mode =>
-        cockpit != null && !IsFlying(cockpit) ? MouseMode.MouseOnCamera : Config.Mode;
+        cockpit != null ? MouseModes.Effective(Config.Mode, IsFlying(cockpit)) : Config.Mode;
 
     public static void AddZoom(int wheelDelta) => zoom = CameraMath.Zoom(zoom, wheelDelta, Config.ZoomMin, Config.ZoomMax);
 
@@ -112,6 +115,15 @@ internal static class ShipCamera
     {
         var controlled = FindCockpit(out var gravity);
         if (controlled == null)
+        {
+            if (cockpit != null)
+                Release(spectator);
+            return false;
+        }
+
+        // The key is read here, before the vanilla check, so it can also switch out of vanilla.
+        HandleSwitchKey(controlled);
+        if (Config.Mode == MouseMode.Vanilla)
         {
             if (cockpit != null)
                 Release(spectator);
@@ -152,7 +164,6 @@ internal static class ShipCamera
             nextGroupRefresh = 0;
         }
 
-        HandleSwitchKey();
         Aim(up);
         Place(spectator, up, snap);
         return true;
@@ -243,22 +254,19 @@ internal static class ShipCamera
         attachedGrids.Clear();
     }
 
-    private static void HandleSwitchKey()
+    // Cycles free look on Alt, mouse on camera, vanilla (MouseModes.Next).
+    private static void HandleSwitchKey(MyCockpit controlled)
     {
         if (!Config.SwitchKey.HasPressed(MyInput.Static) || !(MyScreenManager.GetScreenWithFocus() is MyGuiScreenGamePlay))
             return;
 
-        if (!IsFlying(cockpit))
-        {
-            MyAPIGateway.Utilities.ShowNotification("Rover Camera: passenger seat, mouse on camera", 1500);
-            return;
-        }
-
-        Config.Mode = Config.Mode == MouseMode.FreeLookOnAlt ? MouseMode.MouseOnCamera : MouseMode.FreeLookOnAlt;
+        var flying = IsFlying(controlled);
+        Config.Mode = MouseModes.Next(Config.Mode, flying);
         yawOffset = 0f;
         pitchOffset = 0f;
         ConfigStorage.Save(Config);
-        MyAPIGateway.Utilities.ShowNotification(Config.Mode == MouseMode.MouseOnCamera ? "Rover Camera: mouse on camera" : "Rover Camera: free look on Alt", 1500);
+        var label = MouseModes.Label(MouseModes.Effective(Config.Mode, flying));
+        MyAPIGateway.Utilities.ShowNotification(flying ? "Rover Camera: " + label : "Rover Camera: passenger seat, " + label, 1500);
     }
 
     // While the cut eases in, the camera keeps looking the same way, so only the horizon turns.

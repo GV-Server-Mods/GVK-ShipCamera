@@ -1,0 +1,44 @@
+namespace ClientPlugin;
+
+// The switch key cycles these in this order. Vanilla leaves the camera and the controls to the game.
+// Saved in the config by name, so new modes go at the end.
+public enum MouseMode
+{
+    FreeLookOnAlt,
+    MouseOnCamera,
+    Vanilla,
+}
+
+// Pure mode logic, kept free of game calls so the tests can reach it.
+public static class MouseModes
+{
+    // A seat that isn't flying the grid uses mouse on camera, since its mouse can't fly the ship
+    // (owner, 2026-12-06), unless the saved mode is vanilla.
+    public static MouseMode Effective(MouseMode saved, bool flying) =>
+        flying || saved == MouseMode.Vanilla ? saved : MouseMode.MouseOnCamera;
+
+    // The next saved mode. In a seat that isn't flying, modes that look the same there are skipped,
+    // so every press changes what the seat does.
+    public static MouseMode Next(MouseMode saved, bool flying)
+    {
+        var shown = Effective(saved, flying);
+        var next = saved;
+        for (var i = 0; i < Count; i++)
+        {
+            next = (MouseMode)(((int)next + 1) % Count);
+            if (Effective(next, flying) != shown)
+                break;
+        }
+
+        return next;
+    }
+
+    public static string Label(MouseMode mode) => mode switch
+    {
+        MouseMode.MouseOnCamera => "mouse on camera",
+        MouseMode.Vanilla => "vanilla camera",
+        _ => "free look on Alt",
+    };
+
+    private static readonly int Count = System.Enum.GetValues(typeof(MouseMode)).Length;
+}
