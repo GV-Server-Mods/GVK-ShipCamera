@@ -403,92 +403,9 @@ public class CameraMathTests
         Assert.Equal(0.0, lastLeft, 4);
     }
 
-    // A fast pull: the nose is past vertical when the cut starts. Flattened onto gravity's up it points
-    // back the way the plane came; the cut heading starts level on the plane's side, turns smoothly
-    // through the whole ease and ends on the ship's forward. The mouse's pitch axis, laid on the same
-    // eased up, stays the ship's right, so pulling back keeps pulling the nose up through the ease.
-    [Theory]
-    [InlineData(100.0)]
-    [InlineData(-100.0)]
-    [InlineData(80.0)]
-    public void CutHeadingDoesNotFlipPastVertical(double noseUpDeg)
-    {
-        var hull = Attitude(noseUpDeg, 0.0);
-        CameraMath.CutArc(Up, hull.Up, Forward, out var axis, out var angle);
-        if (Math.Abs(noseUpDeg) > 90.0)
-            Assert.True(Vector3D.Dot(CameraMath.Flatten(hull.Forward, Up, Forward), Forward) < -0.99);
-
-        var last = Forward;
-        for (var step = 0; step <= 100; step++)
-        {
-            var progress = step / 100f;
-            var easedUp = CameraMath.EaseUp(hull.Up, axis, angle, progress);
-            var cutHeading = CameraMath.CutHeading(hull.Forward, easedUp, axis, angle, progress, Forward);
-            Assert.Equal(0.0, Vector3D.Dot(cutHeading, easedUp), 5);
-            Assert.True(Vector3D.Dot(cutHeading, last) > 0.99, $"heading jumped at progress {progress}");
-            Assert.True(Vector3D.Distance(hull.Right, CameraMath.SteeringRight(cutHeading, easedUp, Forward)) < Eps,
-                $"pitch axis left the ship's right at progress {progress}");
-            last = cutHeading;
-        }
-
-        Assert.True(Vector3D.Distance(Forward, CameraMath.CutHeading(hull.Forward, Up, axis, angle, 0f, Forward)) < Eps);
-        Assert.True(Vector3D.Distance(hull.Forward, CameraMath.CutHeading(hull.Forward, hull.Up, axis, angle, 1f, Forward)) < Eps);
-    }
-
-    // The plane keeps pulling at 180 degrees a second through the whole one-second ease, past vertical
-    // and over the top: the chase heading never flips or jumps, stays square to the eased up, and the
-    // mouse's pitch axis stays the ship's right, so the mouse and the view stay in step.
-    [Fact]
-    public void LongEaseFollowsAFastPullOverTheTop()
-    {
-        const float dt = 1f / 60f;
-        var cutHull = Attitude(76.0, 0.0);
-        CameraMath.CutArc(Up, cutHull.Up, Forward, out var axis, out var angle);
-        var last = Forward;
-        for (var frame = 0; frame <= 60; frame++)
-        {
-            var t = frame * dt;
-            var hull = Attitude(76.0 + 180.0 * t, 0.0);
-            var progress = t / CameraMath.ManeuverCutSeconds;
-            var easedUp = CameraMath.EaseUp(hull.Up, axis, angle, progress);
-            var cutHeading = CameraMath.CutHeading(hull.Forward, easedUp, axis, angle, progress, last);
-            Assert.Equal(0.0, Vector3D.Dot(cutHeading, easedUp), 5);
-            Assert.True(Vector3D.Dot(cutHeading, last) > 0.99, $"heading jumped at {t:0.00} s");
-            Assert.True(Vector3D.Distance(hull.Right, CameraMath.SteeringRight(cutHeading, easedUp, last)) < Eps,
-                $"pitch axis left the ship's right at {t:0.00} s");
-            last = cutHeading;
-        }
-    }
-
-    // Owner, 2026-12-13: a marker while the camera rides the ship's up for a loop.
-    [Theory]
-    [InlineData(false, 0f)]     // gravity's up: hidden (also space, vanilla, mouse on camera, passengers)
-    [InlineData(true, 1f)]      // ship's up for a loop: shown
-    public void ShipUpMarkerShowsOnlyInTheLoopUp(bool shipUp, float alpha) =>
-        Assert.Equal(alpha, CameraMath.ShipUpIndicatorAlpha(shipUp, null));
-
     [Fact]
     public void ShipUpMarkerReadsInvertedView() =>
         Assert.Equal("INVERTED VIEW", CameraMath.ShipUpLabel);
-
-    // It fades with the camera's turn: from nothing to full going in, from full to nothing coming out,
-    // a little more every step and never jumping.
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ShipUpMarkerFadesWithTheEase(bool shipUp)
-    {
-        var last = CameraMath.ShipUpIndicatorAlpha(shipUp, 0f);
-        Assert.Equal(shipUp ? 0f : 1f, last);
-        for (var step = 1; step <= 100; step++)
-        {
-            var alpha = CameraMath.ShipUpIndicatorAlpha(shipUp, step / 100f);
-            Assert.True(shipUp ? alpha >= last : alpha <= last, $"turned back at step {step}");
-            Assert.True(Math.Abs(alpha - last) < 0.02f, $"jumped at step {step}");
-            last = alpha;
-        }
-        Assert.Equal(shipUp ? 1f : 0f, last);
-    }
 
     // Over the top of a loop the nose points back the way the plane came. Steering about the level
     // camera's flipped heading reversed the pitch; the ship's own up keeps mouse up pulling the nose up.

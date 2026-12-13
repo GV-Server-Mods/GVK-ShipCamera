@@ -1,0 +1,408 @@
+using System;
+using VRageMath;
+
+namespace ClientPlugin;
+
+// Where the camera looks, kept free of game state so the tests can fly it frame by frame: the up it
+// uses (gravity's on planets, the ship's in space and through a loop), the eased cut at the gravity
+// edge, the loop turn, the chase and free look. ShipCamera feeds it one Input a game frame and places
+// the camera from Heading, Up and Pitch.
+public sealed class CameraRig
+{
+    // How long the cut at the gravity edge takes (owner, 2026-12-07: an instant cut yanked the camera).
+    public const float LatchCutSeconds = 1f;
+
+    // Owner, 2026-12-13: the loop turn still jerked. During the turn the rig runs two cameras side by
+    // side, the level one (gravity's up) and the ship one (the ship's up), and shows a blend of their
+    // views. The blend's share follows a smoothstep over CameraMath.ManeuverCutSeconds, so it starts
+    // and stops slowly. The level camera's targets freeze at the start of the turn in, so it can't flip
+    // as the nose passes straight up. When the loop ends before the turn into it has (a split-S), the turn in still
+    // finishes first: the level camera stopped following at its start, and the plane has turned round
+    // since. A turn out cut short by a new loop reverses: the share's speed turns round over
+    // TurnReverseSeconds instead of at once.
+    public const float TurnReverseSeconds = 0.25f;
+
+    // Owner, 2026-12-13: near straight up or down, the nose's direction across the ground swings fast
+    // with any bank, and the camera swung sideways with it. As the nose climbs from SteepNoseStartDeg
+    // to SteepNoseFullDeg (where the loop view starts anyway), the level camera turns from that
+    // direction to the level line through the plane's up and forward, which a banked pull doesn't
+    // move. The line holds only while the wings are near level: it fades out as they tilt from
+    // LineWingFullDeg to LineWingNoneDeg (a knife edge in a barrel roll), and as the plane tilts past
+    // upside down, from 90 degrees to LineFadedTiltDeg, where it points back the way the plane came.
+    // With the nose past CameraMath.ManeuverOverTopNoseDeg the loop view has started by then.
+    public const double SteepNoseStartDeg = 30.0;
+    public const double SteepNoseFullDeg = CameraMath.ManeuverNoseDeg;
+    public const double LineWingFullDeg = 30.0;
+    public const double LineWingNoneDeg = 60.0;
+    public const double LineFadedTiltDeg = 100.0;
+
+    // The blend rolls the view no faster than this (degrees a second), so a turn with a half roll to
+    // make (a split-S, where the picture turns upright) takes longer than ManeuverCutSeconds. A loop
+    // has no roll to make and keeps the one second.
+    public const double TurnRollDegPerSec = 70.0;
+
+    // The blend's roll is followed while the rest of the turn is under 120 degrees and held once it
+    // passes 150 (see Blend): the cosines of half those angles.
+    public const double RollClearCos = 0.5;
+    public const double RollHeldCos = 0.259;
+
+    public struct Settings
+    {
+        public float PitchMin;
+        public float PitchMax;
+        public float ChasePitch;
+        public bool ReturnToCenter;
+    }
+
+    public struct Input
+    {
+        public MatrixD Hull;
+        // The gravity latch's choice; GravityUp is used only on a planet.
+        public bool OnPlanet;
+        public Vector3D GravityUp;
+        // Free look on Alt: only this mode takes the ship's up through a loop.
+        public bool Chasing;
+        // Alt held, or mouse on camera: the mouse aims, nothing chases.
+        public bool FreeLook;
+        // This frame's free-look turn in degrees: X up, Y left.
+        public Vector2 Look;
+        public Settings Settings;
+        // The first frame, or the first after a pause: no easing.
+        public bool Fresh;
+        // A new cockpit: also aim behind it.
+        public bool Take;
+    }
+
+    public Vector3D Heading = Vector3D.Forward;
+    public Vector3D Up = Vector3D.Up;
+    public float Pitch;
+    // The angle from the chase view left by free look, kept when Alt is released and return to
+    // center is off.
+    public float YawOffset;
+    public float PitchOffset;
+
+    // The loop rule's state (CameraMath.Maneuvering).
+    public bool Maneuver { get; private set; }
+
+    private bool onPlanet;
+    private Vector3D cutAxis;
+    private double cutAngle;
+    private float cutElapsed = LatchCutSeconds;
+
+    // The loop turn: progress 0 is the level camera, 1 the ship camera; speed in progress a second.
+    private float progress;
+    private float speed;
+    private Vector3D levelHeading;
+    private float levelPitch;
+    private Vector3D shipHeading;
+    private float shipPitch;
+    private Vector3D levelTarget = Vector3D.Forward;
+    private float levelNose;
+    private MatrixD part = MatrixD.Identity;
+    // The blend's last whole turn, its roll and the rest (see Blend), and the roll in degrees.
+    private QuaternionD turn = QuaternionD.Identity;
+    private QuaternionD rest = QuaternionD.Identity;
+    private double twist;
+    private double sweep;
+    private Vector3D gravityUp = Vector3D.Up;
+    private MatrixD lastHull = MatrixD.Identity;
+
+    private bool Easing => cutElapsed < LatchCutSeconds;
+
+    public bool Turning => progress > 0f && progress < 1f;
+
+    // The ship camera's share of the view on a planet: the INVERTED VIEW label's opacity.
+    public float ShipShare => onPlanet ? Smoothstep(progress) : 0f;
+
+    // Holding gravity's up, with no cut or loop turn under way: the bank hold works only then.
+    public bool Level => onPlanet && !Easing && progress <= 0f;
+
+    public void Step(in Input input, float dt)
+    {
+        var hull = input.Hull;
+        var lastUp = Up;
+        var wasOnPlanet = onPlanet;
+        onPlanet = input.OnPlanet;
+        if (onPlanet)
+            gravityUp = input.GravityUp;
+        var fresh = input.Fresh || input.Take;
+        Maneuver = onPlanet && input.Chasing && CameraMath.Maneuvering(hull.Up, hull.Forward, gravityUp, !fresh && Maneuver);
+
+        if (fresh)
+        {
+            progress = Maneuver ? 1f : 0f;
+            speed = 0f;
+            cutElapsed = LatchCutSeconds;
+            Up = ModeUp(hull);
+            if (input.Take)
+            {
+                Heading = CameraMath.Flatten(hull.Forward, Up, -hull.Up);
+                Pitch = CameraMath.ClampPitch(CameraMath.PitchOf(hull.Forward, Up) + input.Settings.ChasePitch,
+                    input.Settings.PitchMin, input.Settings.PitchMax);
+                YawOffset = 0f;
+                PitchOffset = 0f;
+            }
+
+            AimMain(input, hull, dt);
+        }
+        else if (onPlanet != wasOnPlanet || Easing)
+        {
+            // The gravity edge: the up eases between gravity's and the ship's, and the view holds
+            // still in the world while it does. A loop turn under way ends where it stands.
+            if (onPlanet != wasOnPlanet)
+            {
+                progress = Maneuver ? 1f : 0f;
+                speed = 0f;
+                CameraMath.CutArc(lastUp, ModeUp(hull), CameraMath.Direction(Heading, lastUp, Pitch), out cutAxis, out cutAngle);
+                cutElapsed = 0f;
+            }
+
+            cutElapsed += dt;
+            Up = CameraMath.EaseUp(ModeUp(hull), cutAxis, cutAngle, cutElapsed / LatchCutSeconds);
+            var look = CameraMath.Direction(Heading, lastUp, Pitch);
+            Heading = CameraMath.Flatten(look, Up, Heading);
+            Pitch = CameraMath.PitchOf(look, Up);
+            AimMain(input, hull, dt);
+        }
+        else if (onPlanet && (Turning || progress != (Maneuver ? 1f : 0f)))
+            Turn(input, hull, dt);
+        else
+        {
+            Up = ModeUp(hull);
+            Heading = CameraMath.CarryWithUp(Heading, lastUp, Up);
+            AimMain(input, hull, dt);
+        }
+
+        lastHull = hull;
+    }
+
+    // The heading the mouse's steering axes use: the level camera's target while it is on screen
+    // alone, the ship's nose once the ship camera is, and during a loop turn the level camera's frozen
+    // target turned with the blend and moved toward the nose by the ship camera's share, so the axes
+    // turn with the view and don't flip.
+    public Vector3D SteeringHeading(MatrixD hull)
+    {
+        if (onPlanet && Turning)
+        {
+            var share = Smoothstep(progress);
+            return CameraMath.Flatten(Vector3D.TransformNormal(levelTarget, part) * (1f - share) + hull.Forward * share, Up, Heading);
+        }
+
+        return onPlanet && progress <= 0f ? LevelHeading(hull, Up, Heading) : CameraMath.Flatten(hull.Forward, Up, Heading);
+    }
+
+    // The level camera's target: the nose's direction across the ground, turning to the level line
+    // through the plane's up and forward as the nose nears straight up or down (SteepNoseStartDeg).
+    // Upside down or on a knife edge it stays the nose's direction.
+    public static Vector3D LevelHeading(MatrixD hull, Vector3D up, Vector3D fallback)
+    {
+        var flat = CameraMath.Flatten(hull.Forward, up, fallback);
+        var climb = Vector3D.Dot(hull.Forward, up);
+        var nose = Math.Abs(MathHelper.ToDegrees(Math.Asin(MathHelper.Clamp(climb, -1.0, 1.0))));
+        var weight = Smoothstep((float)((nose - SteepNoseStartDeg) / (SteepNoseFullDeg - SteepNoseStartDeg)));
+        if (weight <= 0f)
+            return flat;
+
+        var upness = Vector3D.Dot(hull.Up, up);
+        var tilt = MathHelper.ToDegrees(Math.Acos(MathHelper.Clamp(upness, -1.0, 1.0)));
+        var wing = MathHelper.ToDegrees(Math.Asin(MathHelper.Clamp(Math.Abs(Vector3D.Dot(hull.Right, up)), 0.0, 1.0)));
+        weight *= Smoothstep((float)((LineFadedTiltDeg - tilt) / (LineFadedTiltDeg - 90.0)))
+            * Smoothstep((float)((LineWingNoneDeg - wing) / (LineWingNoneDeg - LineWingFullDeg)));
+        var line = CameraMath.Flatten(hull.Forward * upness - hull.Up * climb, up, flat);
+        if (weight <= 0f)
+            return flat;
+
+        return CameraMath.Yaw(line, up, (1f - weight) * CameraMath.YawBetween(line, flat, up));
+    }
+
+    private Vector3D ModeUp(MatrixD hull) => onPlanet && progress < 1f ? gravityUp : hull.Up;
+
+    // One camera: the level one on a planet, else the ship's.
+    private void AimMain(in Input input, MatrixD hull, float dt)
+    {
+        Vector3D target;
+        if (onPlanet && progress < 1f && !Easing)
+        {
+            target = LevelHeading(hull, Up, Heading);
+            if (!Maneuver)
+            {
+                levelTarget = target;
+                levelNose = CameraMath.PitchOf(hull.Forward, Up);
+            }
+        }
+        else
+            target = CameraMath.Flatten(hull.Forward, Up, Heading);
+
+        Aim(ref Heading, ref Pitch, Up, target, CameraMath.PitchOf(hull.Forward, Up), input, true, dt);
+    }
+
+    private void Turn(in Input input, MatrixD hull, float dt)
+    {
+        var full = 1f / CameraMath.ManeuverCutSeconds;
+        var look = CameraMath.Direction(Heading, Up, Pitch);
+        if (progress <= 0f)
+        {
+            // Into the loop: the level camera is the one on screen; the ship camera starts on the same view.
+            levelHeading = Heading;
+            levelPitch = Pitch;
+            shipHeading = CameraMath.Flatten(look, lastHull.Up, lastHull.Forward);
+            shipPitch = CameraMath.PitchOf(look, lastHull.Up);
+            speed = full;
+            turn = rest = QuaternionD.Identity;
+            twist = sweep = 0.0;
+        }
+        else if (progress >= 1f)
+        {
+            shipHeading = Heading;
+            shipPitch = Pitch;
+            levelHeading = CameraMath.Flatten(look, gravityUp, LevelHeading(hull, gravityUp, Heading));
+            levelPitch = CameraMath.PitchOf(look, gravityUp);
+            speed = -full;
+            turn = rest = QuaternionD.Identity;
+            twist = sweep = 0.0;
+        }
+        else if (speed <= 0f)
+        {
+            // A turn out reverses for a new loop; a turn in always finishes.
+            var step = 2f * full / TurnReverseSeconds * dt;
+            speed = MathHelper.Clamp((Maneuver ? full : -full) - speed, -step, step) + speed;
+        }
+
+        var rate = 6f * progress * (1f - progress) * sweep;
+        var most = rate > 1e-6 ? (float)(TurnRollDegPerSec / rate) : float.MaxValue;
+        progress = MathHelper.Clamp(progress + MathHelper.Clamp(speed, -most, most) * dt, 0f, 1f);
+        var share = Smoothstep(progress);
+
+        // The level camera's targets stay frozen until the turn in has finished; on the way out it
+        // follows the hull again.
+        levelHeading = CameraMath.Flatten(levelHeading, gravityUp, Heading);
+        if (!Maneuver && speed <= 0f)
+        {
+            levelTarget = LevelHeading(hull, gravityUp, levelHeading);
+            levelNose = CameraMath.PitchOf(hull.Forward, gravityUp);
+        }
+
+        Aim(ref levelHeading, ref levelPitch, gravityUp, levelTarget, levelNose, input, share < 0.5f, dt);
+
+        shipHeading = CameraMath.CarryWithUp(shipHeading, lastHull.Up, hull.Up);
+        Aim(ref shipHeading, ref shipPitch, hull.Up, hull.Forward, 0f, input, share >= 0.5f, dt);
+
+        // Up and heading are set so the pitch is the blend of the two cameras' pitches, which the
+        // orbit and its framing use.
+        var view = Blend(hull, share);
+        Pitch = levelPitch + (shipPitch - levelPitch) * share;
+        var sin = Math.Sin(MathHelper.ToRadians(Pitch));
+        var cos = Math.Cos(MathHelper.ToRadians(Pitch));
+        Up = view.Up * cos + view.Forward * sin;
+        Heading = view.Forward * cos - view.Up * sin;
+
+        if (progress <= 0f)
+        {
+            speed = 0f;
+            Heading = levelHeading;
+            Pitch = levelPitch;
+            Up = gravityUp;
+        }
+        else if (progress >= 1f)
+        {
+            speed = 0f;
+            Heading = shipHeading;
+            Pitch = shipPitch;
+            Up = hull.Up;
+        }
+    }
+
+    private static MatrixD View(Vector3D heading, Vector3D up, float pitch)
+    {
+        var look = CameraMath.Direction(heading, up, pitch);
+        return MatrixD.CreateWorld(Vector3D.Zero, look, Vector3D.Normalize(up - look * Vector3D.Dot(up, look)));
+    }
+
+    // The view share of the way from the level camera's to the ship camera's. The turn between them
+    // is split into a roll about the level camera's line of sight and the rest, so the change of up in
+    // a split-S rolls the picture instead of swinging it sideways (a roll about the plane's nose swung
+    // it more: the nose itself turns with the pull). Both parts carry on from last frame's, so they
+    // can pass 180 degrees (over the top of a loop) without flipping; when the rest nears a half turn
+    // the roll has no clear size and keeps last frame's.
+    private MatrixD Blend(MatrixD hull, float share)
+    {
+        var level = View(levelHeading, gravityUp, levelPitch);
+        var ship = View(shipHeading, hull.Up, shipPitch);
+        var whole = MatrixD.Transpose(level) * ship;
+        turn = Continue(QuaternionD.CreateFromRotationMatrix(whole), turn);
+
+        var axis = level.Forward;
+        var along = turn.X * axis.X + turn.Y * axis.Y + turn.Z * axis.Z;
+        var roll = 2.0 * Math.Atan2(along, turn.W);
+        roll += MathHelper.TwoPi * Math.Round((twist - roll) / MathHelper.TwoPi);
+        var clear = Smoothstep((float)((Math.Sqrt(turn.W * turn.W + along * along) - RollHeldCos) / (RollClearCos - RollHeldCos)));
+        twist += (roll - twist) * clear;
+
+        var rolled = MatrixD.CreateFromAxisAngle(axis, twist);
+        rest = Continue(QuaternionD.CreateFromRotationMatrix(MatrixD.Transpose(rolled) * whole), rest);
+        sweep = MathHelper.ToDegrees(Math.Abs(twist));
+
+        part = MatrixD.CreateFromAxisAngle(axis, twist * share) * Part(rest, share);
+        return level * part;
+    }
+
+    // q, or -q if that is nearer last frame's, so the turn it stands for changes smoothly.
+    private static QuaternionD Continue(QuaternionD q, QuaternionD last)
+    {
+        q.Normalize();
+        return q.W * last.W + q.X * last.X + q.Y * last.Y + q.Z * last.Z < 0.0 ? -q : q;
+    }
+
+    private static double Angle(QuaternionD q) => 2.0 * Math.Atan2(Math.Sqrt(q.X * q.X + q.Y * q.Y + q.Z * q.Z), q.W);
+
+    // share of a turn, measured the long way round when the turn has passed 180 degrees.
+    private static MatrixD Part(QuaternionD turn, float share)
+    {
+        var sin = Math.Sqrt(turn.X * turn.X + turn.Y * turn.Y + turn.Z * turn.Z);
+        if (sin < 1e-9)
+            return MatrixD.Identity;
+
+        return MatrixD.CreateFromAxisAngle(new Vector3D(turn.X, turn.Y, turn.Z) / sin, Angle(turn) * share);
+    }
+
+    // One frame of one camera: free look, or the chase of the hull (with any offset free look left).
+    // The look limits slow the view into them (CameraMath.SoftLimit, SoftLook) and only stop it: a
+    // view already past one after its up turned isn't pushed back, the chase brings it in.
+    private void Aim(ref Vector3D heading, ref float pitch, Vector3D up, Vector3D hullHeading, float hullPitch,
+        in Input input, bool keepOffsets, float dt)
+    {
+        var s = input.Settings;
+        heading = CameraMath.Flatten(heading, up, heading);
+        var chasePitch = CameraMath.SoftLimit(hullPitch + s.ChasePitch, s.PitchMin, s.PitchMax);
+        var before = pitch;
+        if (input.FreeLook)
+        {
+            pitch = CameraMath.SoftLook(pitch, input.Look.X, s.PitchMin, s.PitchMax);
+            heading = CameraMath.Yaw(heading, up, input.Look.Y);
+        }
+        else
+        {
+            if (s.ReturnToCenter)
+            {
+                YawOffset = 0f;
+                PitchOffset = 0f;
+            }
+
+            heading = CameraMath.ChaseHeading(heading, CameraMath.Yaw(hullHeading, up, YawOffset), up, dt);
+            pitch = CameraMath.ChasePitch(pitch, CameraMath.ClampPitch(chasePitch + PitchOffset, s.PitchMin, s.PitchMax), dt);
+        }
+
+        pitch = MathHelper.Clamp(pitch, Math.Min(s.PitchMin, before), Math.Max(s.PitchMax, before));
+        if (input.FreeLook && keepOffsets)
+        {
+            YawOffset = CameraMath.YawBetween(hullHeading, heading, up);
+            PitchOffset = pitch - chasePitch;
+        }
+    }
+
+    private static float Smoothstep(float t)
+    {
+        t = MathHelper.Clamp(t, 0f, 1f);
+        return t * t * (3f - 2f * t);
+    }
+}

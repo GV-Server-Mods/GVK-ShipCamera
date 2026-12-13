@@ -14,6 +14,7 @@
   <ItemGroup>
     <Compile Include="..\ClientPlugin\CameraMath.cs" Link="Plugin\CameraMath.cs" />
     <Compile Include="..\ClientPlugin\MouseMode.cs" Link="Plugin\MouseMode.cs" />
+    <Compile Include="..\ClientPlugin\CameraRig.cs" Link="Plugin\CameraRig.cs" />
   </ItemGroup>
 
   <ItemGroup>
