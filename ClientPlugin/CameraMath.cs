@@ -12,6 +12,61 @@ public static class CameraMath
     public static float ClampPitch(float pitchDeg, float minDeg, float maxDeg) =>
         MathHelper.Clamp(pitchDeg, minDeg, maxDeg);
 
+    // Owner, 2026-12-13: the look limits stopped the view dead (a dive past the look down limit
+    // halted a 115 degrees a second swing in one frame). The view now slows into each limit over its
+    // last LookLimitBand degrees, and never passes it.
+    public const float LookLimitBand = 12f;
+
+    // The band, narrowed when the limits are closer together than two bands.
+    private static float LimitBand(float minDeg, float maxDeg) =>
+        Math.Max(0f, Math.Min(LookLimitBand, (maxDeg - minDeg) * 0.5f));
+
+    // A chase target eased into the limits: unchanged further in than the band, then bent smoothly
+    // (same slope at the band's edge) so it nears the limit without reaching it, however far past it
+    // the target goes.
+    public static float SoftLimit(float targetDeg, float minDeg, float maxDeg)
+    {
+        var band = LimitBand(minDeg, maxDeg);
+        if (band < 1e-3f)
+            return MathHelper.Clamp(targetDeg, minDeg, maxDeg);
+
+        var top = maxDeg - band;
+        var bottom = minDeg + band;
+        if (targetDeg > top)
+            return top + band * (1f - (float)Math.Exp(-(targetDeg - top) / band));
+        if (targetDeg < bottom)
+            return bottom - band * (1f - (float)Math.Exp((targetDeg - bottom) / band));
+        return targetDeg;
+    }
+
+    // A free-look pitch step: full speed further in than the band; inside it, a step toward the limit
+    // shrinks with the room left, so the view slows to a stop at the limit. A step away is never slowed.
+    public static float SoftLook(float pitchDeg, float stepDeg, float minDeg, float maxDeg)
+    {
+        var band = LimitBand(minDeg, maxDeg);
+        if (stepDeg > 0f)
+        {
+            var room = maxDeg - pitchDeg;
+            if (room <= 0f)
+                return pitchDeg;
+            if (room < band)
+                stepDeg *= room / band;
+            return Math.Min(pitchDeg + stepDeg, maxDeg);
+        }
+
+        if (stepDeg < 0f)
+        {
+            var room = pitchDeg - minDeg;
+            if (room <= 0f)
+                return pitchDeg;
+            if (room < band)
+                stepDeg *= room / band;
+            return Math.Max(pitchDeg + stepDeg, minDeg);
+        }
+
+        return pitchDeg;
+    }
+
     // Pitch of the orbit arm for a view pitch. The camera orbits the pivot until the arm reaches the
     // floor pitch (the camera at the ground floor), then holds there while only the view keeps
     // tilting. The blend eases the arm into that stop over blend degrees either side of it. The arm

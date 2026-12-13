@@ -119,7 +119,7 @@ public class LoopCameraTests
             var hullHeading = progress is float p
                 ? CameraMath.CutHeading(hull.Forward, up, cutAxis, cutAngle, p, heading)
                 : CameraMath.Flatten(hull.Forward, up, heading);
-            var chasePitch = CameraMath.PitchOf(hull.Forward, up) + ChasePitch;
+            var chasePitch = CameraMath.SoftLimit(CameraMath.PitchOf(hull.Forward, up) + ChasePitch, PitchMin, PitchMax);
             heading = CameraMath.ChaseHeading(heading, hullHeading, up, Dt);
             pitch = CameraMath.ChasePitch(pitch, chasePitch, Dt);
             pitch = CameraMath.ClampPitch(pitch, PitchMin, PitchMax);

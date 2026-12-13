@@ -415,12 +415,13 @@ internal static class ShipCamera
         heading = CameraMath.Flatten(heading, up, heading);
         var hull = cockpit.WorldMatrix;
         var hullHeading = HullHeading(hull);
-        var chasePitch = CameraMath.PitchOf(hull.Forward, up) + Config.ChasePitch;
+        // The chase pitch eased into the look limits (CameraMath.SoftLimit); a free-look offset adds to it.
+        var chasePitch = CameraMath.SoftLimit(CameraMath.PitchOf(hull.Forward, up) + Config.ChasePitch, Config.PitchMin, Config.PitchMax);
         var freeLook = Mode == MouseMode.MouseOnCamera || MyInput.Static.IsLookAround();
         if (freeLook)
         {
             var degrees = MyInput.Static.GetMouseSensitivity() * IndicatorToDegrees;
-            pitch -= pendingLook.X * degrees;
+            pitch = CameraMath.SoftLook(pitch, -pendingLook.X * degrees, Config.PitchMin, Config.PitchMax);
             heading = CameraMath.Yaw(heading, up, -pendingLook.Y * degrees);
         }
         else
@@ -433,7 +434,7 @@ internal static class ShipCamera
             }
 
             heading = CameraMath.ChaseHeading(heading, CameraMath.Yaw(hullHeading, up, yawOffset), up, Dt);
-            pitch = CameraMath.ChasePitch(pitch, chasePitch + pitchOffset, Dt);
+            pitch = CameraMath.ChasePitch(pitch, CameraMath.ClampPitch(chasePitch + pitchOffset, Config.PitchMin, Config.PitchMax), Dt);
         }
 
         pitch = CameraMath.ClampPitch(pitch, Config.PitchMin, Config.PitchMax);

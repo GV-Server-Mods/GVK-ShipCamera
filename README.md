@@ -46,6 +46,8 @@ Open Pulsar's plugin list, select **Rover Camera** and click **Settings**. **Res
 
 Each setting's tooltip in game says what raising and lowering it does.
 
+The look limits are soft: the view slows over the last 12° before a limit instead of stopping dead there, and never passes it. This holds for free look, for the chase and in a loop.
+
 | Setting | Default | Higher | Lower |
 |---|---|---|---|
 | Pivot level | 100% | camera looks down on your vehicle; 150% is half its height above the roof | camera level with your vehicle; 0% is the centre of mass |
