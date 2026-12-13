@@ -163,6 +163,9 @@ public static class CameraMath
     // Owner, 2026-12-13: a marker while the camera rides the ship's up for a loop. Its opacity follows
     // the cut's smoothstep (cutProgress is set only while a loop cut eases), so it fades in and out
     // with the camera's turn instead of popping.
+    // The marker's text (owner, 2026-12-13).
+    public const string ShipUpLabel = "INVERTED VIEW";
+
     public static float ShipUpIndicatorAlpha(bool shipUp, float? cutProgress)
     {
         if (!(cutProgress is float progress))

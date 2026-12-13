@@ -315,7 +315,6 @@ internal static class ShipCamera
     // The ship-up marker: a short label under the HUD's altitude readout, below the crosshair, while
     // the camera rides the ship's up for a loop (CameraMath.ShipUpIndicatorAlpha). Space, where the
     // camera always uses the ship's up, never shows it.
-    private const string ShipUpLabel = "SHIP UP";
     private static readonly Color ShipUpColor = new Color(255, 176, 0);
     // Vanilla's HUD text scale (MyGuiScreenHudSpace), and the label's drop below the crosshair: the
     // altitude readout sits 0.03 below it.
@@ -341,7 +340,7 @@ internal static class ShipCamera
         if (MyVideoSettingsManager.IsTripleHead())
             position.X--;
 
-        MyGuiManager.DrawString("White", ShipUpLabel, position, ShipUpTextScale * MyLanguage.Instance.LanguageTextScale,
+        MyGuiManager.DrawString("White", CameraMath.ShipUpLabel, position, ShipUpTextScale * MyLanguage.Instance.LanguageTextScale,
             ShipUpColor * alpha, MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_CENTER, useFullClientArea: true);
     }
 

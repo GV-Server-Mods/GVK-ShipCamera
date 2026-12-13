@@ -434,6 +434,10 @@ public class CameraMathTests
     public void ShipUpMarkerShowsOnlyInTheLoopUp(bool shipUp, float alpha) =>
         Assert.Equal(alpha, CameraMath.ShipUpIndicatorAlpha(shipUp, null));
 
+    [Fact]
+    public void ShipUpMarkerReadsInvertedView() =>
+        Assert.Equal("INVERTED VIEW", CameraMath.ShipUpLabel);
+
     // It fades with the camera's turn: from nothing to full going in, from full to nothing coming out,
     // a little more every step and never jumping.
     [Theory]
