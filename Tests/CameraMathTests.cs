@@ -350,12 +350,12 @@ public class CameraMathTests
     public void InvertedOrSteepAfterALoopKeepsTheShipsUp(double noseUpDeg, double bankDeg) =>
         Assert.True(Maneuvering(noseUpDeg, bankDeg, was: true));
 
-    // Owner, 2026-12-13: "quick but smooth transitions". The loop cut eases in about a quarter second,
-    // smoothly: the up turns toward the ship's up a little more every step, never jumping.
+    // Owner, 2026-12-13: smooth transitions, a quarter second was far too fast. The loop cut eases over
+    // one second: the up turns toward the ship's up a little more every step, never jumping.
     [Fact]
-    public void LoopCutIsQuickAndSmooth()
+    public void LoopCutIsSmooth()
     {
-        Assert.InRange(CameraMath.ManeuverCutSeconds, 0.2f, 0.3f);
+        Assert.Equal(1f, CameraMath.ManeuverCutSeconds);
         var hull = Attitude(80.0, 0.0);
         CameraMath.CutArc(Up, hull.Up, Forward, out var axis, out var angle);
         var lastLeft = angle;
@@ -400,6 +400,31 @@ public class CameraMathTests
 
         Assert.True(Vector3D.Distance(Forward, CameraMath.CutHeading(hull.Forward, Up, axis, angle, 0f, Forward)) < Eps);
         Assert.True(Vector3D.Distance(hull.Forward, CameraMath.CutHeading(hull.Forward, hull.Up, axis, angle, 1f, Forward)) < Eps);
+    }
+
+    // The plane keeps pulling at 180 degrees a second through the whole one-second ease, past vertical
+    // and over the top: the chase heading never flips or jumps, stays square to the eased up, and the
+    // mouse's pitch axis stays the ship's right, so the mouse and the view stay in step.
+    [Fact]
+    public void LongEaseFollowsAFastPullOverTheTop()
+    {
+        const float dt = 1f / 60f;
+        var cutHull = Attitude(76.0, 0.0);
+        CameraMath.CutArc(Up, cutHull.Up, Forward, out var axis, out var angle);
+        var last = Forward;
+        for (var frame = 0; frame <= 60; frame++)
+        {
+            var t = frame * dt;
+            var hull = Attitude(76.0 + 180.0 * t, 0.0);
+            var progress = t / CameraMath.ManeuverCutSeconds;
+            var easedUp = CameraMath.EaseUp(hull.Up, axis, angle, progress);
+            var cutHeading = CameraMath.CutHeading(hull.Forward, easedUp, axis, angle, progress, last);
+            Assert.Equal(0.0, Vector3D.Dot(cutHeading, easedUp), 5);
+            Assert.True(Vector3D.Dot(cutHeading, last) > 0.99, $"heading jumped at {t:0.00} s");
+            Assert.True(Vector3D.Distance(hull.Right, CameraMath.SteeringRight(cutHeading, easedUp, last)) < Eps,
+                $"pitch axis left the ship's right at {t:0.00} s");
+            last = cutHeading;
+        }
     }
 
     // Over the top of a loop the nose points back the way the plane came. Steering about the level

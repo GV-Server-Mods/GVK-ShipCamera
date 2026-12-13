@@ -143,8 +143,9 @@ public static class CameraMath
     public const double ManeuverNoseExitDeg = 65.0;
     public const double ManeuverTiltExitDeg = 80.0;
     // How long the camera's up, and the mouse's steering axes with it, take to turn between gravity's
-    // up and the ship's up for a loop, as a smoothstep.
-    public const float ManeuverCutSeconds = 0.25f;
+    // up and the ship's up for a loop, as a smoothstep (owner, 2026-12-13: a quarter second was far
+    // too fast).
+    public const float ManeuverCutSeconds = 1f;
 
     // was is the state on the last frame: it picks the entry rule (nose only) or the exit rule.
     public static bool Maneuvering(Vector3D hullUp, Vector3D hullForward, Vector3D gravityUp, bool was)
