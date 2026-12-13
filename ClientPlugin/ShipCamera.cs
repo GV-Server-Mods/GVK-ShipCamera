@@ -581,14 +581,15 @@ internal static class ShipCamera
     }
 
     // Mouse steering for free look on Alt, turned into the cockpit's axes so the mouse turns the
-    // ship as the camera sees it, even upside down. Through a loop it steers in the cockpit's own frame
+    // ship as the camera sees it, even upside down. Pitch is about the hull's level right, not the
+    // lagging camera's, so a pull-up in a hard turn doesn't roll the ship. Through a loop it steers in the cockpit's own frame
     // from the moment the loop rule sees the attitude, before the camera's cut, so pulling back keeps
     // pulling the nose up over the top.
     public static void SteerFromCamera(Vector2 mouse, out Vector2 rotation, out float roll)
     {
         var hull = cockpit.WorldMatrix;
         var steerUp = CameraMath.SteeringUp(up, hull.Up, maneuvering);
-        var right = maneuvering ? hull.Right : Vector3D.Cross(heading, up);
+        var right = CameraMath.SteeringRight(hull.Forward, steerUp, heading);
         CameraMath.CameraRelativeSteer(mouse, right, steerUp, hull.Right, hull.Up, hull.Backward, out rotation, out roll);
     }
 

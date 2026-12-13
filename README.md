@@ -26,7 +26,7 @@ Press **`/`** while piloting in third person to cycle the modes: free look on Al
 
 | Mode | Mouse | Camera |
 |---|---|---|
-| Free look on Alt (default) | Flies the ship relative to the camera: left and right turn about the camera's up (gravity's up on planets), up and down pitch about the camera's right, even when the hull is rolled or upside down. Hold Alt to aim the camera instead. | Follows the hull's heading; while Alt is held its heading is fixed in the world. |
+| Free look on Alt (default) | Flies the ship relative to the camera: left and right turn about the camera's up (gravity's up on planets), up and down pitch the nose about the ship's right laid level (so a pull-up in a hard turn stays a pull-up while the camera catches up), even when the hull is rolled or upside down. Hold Alt to aim the camera instead. | Follows the hull's heading; while Alt is held its heading is fixed in the world. |
 | Mouse on camera | Only aims the camera. The plugin keeps it from the gyros, so this works with gyros on. Keys and gamepad still rotate the ship. | Heading fixed in the world: turning the hull doesn't swing it. |
 | Vanilla | Flies the ship as in the unmodded game. | The game's own third-person camera. The plugin changes nothing until you press `/` again. |
 

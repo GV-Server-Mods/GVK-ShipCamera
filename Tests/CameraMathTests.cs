@@ -324,6 +324,36 @@ public class CameraMathTests
         Assert.Equal(0f, roll, 4);
     }
 
+    // Owner, 2026-12-13: in a hard turn the camera lags the hull, and a pull-up about the camera's
+    // right rolled the ship. Pitching about the hull's level right keeps it a clean pull-up.
+    [Theory]
+    [InlineData(30.0)]
+    [InlineData(-45.0)]
+    public void PullUpInAHardTurnIgnoresCameraLag(double lagDeg)
+    {
+        var hull = MatrixD.Identity;
+        var laggingHeading = CameraMath.Yaw(Forward, Up, (float)lagDeg);
+        var pullUp = new Vector2(10f, 0f);
+
+        CameraMath.CameraRelativeSteer(pullUp, Vector3D.Cross(laggingHeading, Up), Up, hull.Right, hull.Up, hull.Backward, out _, out var laggingRoll);
+        Assert.True(Math.Abs(laggingRoll) > 0.5f, $"the lagging camera's right gave roll {laggingRoll}");
+
+        var right = CameraMath.SteeringRight(hull.Forward, Up, laggingHeading);
+        CameraMath.CameraRelativeSteer(pullUp, right, Up, hull.Right, hull.Up, hull.Backward, out var rotation, out var roll);
+        Assert.Equal(pullUp.X, rotation.X, 4);
+        Assert.Equal(0f, rotation.Y, 4);
+        Assert.Equal(0f, roll, 4);
+    }
+
+    // In a loop the steering up is the ship's, and the level right is simply the ship's right.
+    [Fact]
+    public void SteeringRightInALoopIsTheShipsRight()
+    {
+        var hull = Attitude(120.0, 30.0);
+        var right = CameraMath.SteeringRight(hull.Forward, hull.Up, Forward);
+        Assert.True(Vector3D.Distance(hull.Right, right) < Eps);
+    }
+
     [Fact]
     public void SteeringUpIsTheCamerasOutsideALoop() =>
         Assert.Equal(Up, CameraMath.SteeringUp(Up, Vector3D.Right, maneuvering: false));

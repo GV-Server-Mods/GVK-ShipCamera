@@ -174,6 +174,12 @@ public static class CameraMath
     public static Vector3D SteeringUp(Vector3D cameraUp, Vector3D hullUp, bool maneuvering) =>
         maneuvering ? hullUp : cameraUp;
 
+    // The axis mouse up and down pitch about: the hull's right laid level on steerUp. The camera's own
+    // right lags the hull in a hard turn, and pitching about it mixed roll into a pull-up (owner,
+    // 2026-12-13). With the ship's up (a loop) this is simply the ship's right.
+    public static Vector3D SteeringRight(Vector3D hullForward, Vector3D steerUp, Vector3D fallback) =>
+        Vector3D.Cross(Flatten(hullForward, steerUp, fallback), steerUp);
+
     // Applies the shortest rotation that takes fromUp to toUp to v, so the camera's heading turns with
     // its up (a ship pitching in space) instead of being flattened onto the new level plane.
     public static Vector3D CarryWithUp(Vector3D v, Vector3D fromUp, Vector3D toUp)
