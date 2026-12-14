@@ -27,6 +27,8 @@ public class TransitionTests
         public readonly List<bool> Levels = new List<bool>();
         // The mouse's pitch axis (CameraMath.SteeringRight on the rig's steering heading and up).
         public readonly List<Vector3D> Steering = new List<Vector3D>();
+        // The rig's up each frame.
+        public readonly List<Vector3D> Ups = new List<Vector3D>();
 
         public Vector3D CameraSpin(int k) => k < 1 ? Vector3D.Zero : Spin(Views[k - 1], Views[k]);
 
@@ -109,6 +111,7 @@ public class TransitionTests
             run.Shares.Add(run.Rig.ShipShare);
             run.Levels.Add(run.Rig.Level);
             run.Steering.Add(CameraMath.SteeringRight(run.Rig.SteeringHeading(hull), run.Rig.Up, run.Rig.Heading));
+            run.Ups.Add(run.Rig.Up);
             frame++;
         }
 

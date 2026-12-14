@@ -4,8 +4,8 @@ using VRageMath;
 namespace ClientPlugin;
 
 // Where the camera looks, kept free of game state so the tests can fly it frame by frame: the up it
-// uses (gravity's on planets, the ship's in space and through a loop), the eased cut at the gravity
-// edge, the loop turn, the chase and free look. ShipCamera feeds it one Input a game frame and places
+// uses (gravity's on planets, the ship's in space, through a loop and in the plane camera), the eased
+// cut at the gravity edge, the loop turn, the chase and free look. ShipCamera feeds it one Input a game frame and places
 // the camera from Heading, Up and Pitch.
 public sealed class CameraRig
 {
@@ -88,6 +88,10 @@ public sealed class CameraRig
         // CameraMath's default, and CameraMath.NoseAngle keeps them in the sliders' range.
         public float NoseUpDeg;
         public float NoseDownDeg;
+        // The plane camera (CameraType.Plane): the ship camera on planets too, as in space, so no loop
+        // view, INVERTED VIEW label or bank hold. Switching it on or off on a planet turns the view
+        // between the level camera and the ship camera as a loop does (Turn).
+        public bool Plane;
     }
 
     public struct Input
@@ -117,8 +121,17 @@ public sealed class CameraRig
     public float YawOffset;
     public float PitchOffset;
 
-    // The loop rule's state (CameraMath.Maneuvering).
+    // The loop rule's state (CameraMath.Maneuvering). Never set in the plane camera.
     public bool Maneuver { get; private set; }
+
+    // The plane camera is on (Settings.Plane).
+    private bool plane;
+    // The INVERTED VIEW label's opacity, and whether it is fading after a switch of camera type.
+    private float label;
+    private bool labelFading;
+
+    // The ship camera is wanted: for a loop, or for the plane camera.
+    private bool ShipWanted => Maneuver || plane;
 
     private bool onPlanet;
     private Vector3D cutAxis;
@@ -162,8 +175,10 @@ public sealed class CameraRig
 
     public bool Turning => progress > 0f && progress < 1f;
 
-    // The ship camera's share of the view on a planet: the INVERTED VIEW label's opacity.
-    public float ShipShare => onPlanet ? Share(progress) : 0f;
+    // The INVERTED VIEW label's opacity: the ship camera's share of the view on a planet, in the rover
+    // camera. After a switch of camera type it fades to that share over ManeuverCutSeconds instead of
+    // jumping, and the plane camera never shows it.
+    public float ShipShare => label;
 
     // Holding gravity's up, with no cut or loop turn under way: the bank hold works only then.
     public bool Level => onPlanet && !Easing && progress <= 0f;
@@ -174,22 +189,24 @@ public sealed class CameraRig
         var lastUp = Up;
         noseFollowedLast = noseFollowed && !(input.Fresh || input.Take);
         noseFollowed = false;
+        var s = input.Settings;
         var wasOnPlanet = onPlanet;
         onPlanet = input.OnPlanet;
         if (onPlanet)
             gravityUp = input.GravityUp;
         var fresh = input.Fresh || input.Take;
-        var s = input.Settings;
-        // Inverted view off stops new loops; one under way ends by the usual exit, since leaving it
-        // at once could turn the camera out while the nose points straight down (a one-frame change
-        // of 62 in a 120 degree a second loop).
-        Maneuver = onPlanet && input.Chasing && (!s.LevelOnly || !fresh && Maneuver) && CameraMath.Maneuvering(hull.Up, hull.Forward, gravityUp, !fresh && Maneuver,
+        var wasPlane = plane;
+        plane = s.Plane;
+        // The plane camera has no loops. Inverted view off stops new loops; one under way ends by the
+        // usual exit, since leaving it at once could turn the camera out while the nose points
+        // straight down (a one-frame change of 62 in a 120 degree a second loop).
+        Maneuver = !plane && onPlanet && input.Chasing && (!s.LevelOnly || !fresh && Maneuver) && CameraMath.Maneuvering(hull.Up, hull.Forward, gravityUp, !fresh && Maneuver,
             CameraMath.NoseAngle(s.NoseUpDeg, CameraMath.ManeuverNoseUpDeg, CameraMath.ManeuverNoseUpMaxDeg),
             CameraMath.NoseAngle(s.NoseDownDeg, CameraMath.ManeuverNoseDownDeg, CameraMath.ManeuverNoseDownMaxDeg));
 
         if (fresh)
         {
-            progress = Maneuver ? 1f : 0f;
+            progress = ShipWanted ? 1f : 0f;
             speed = 0f;
             cutElapsed = LatchCutSeconds;
             Up = ModeUp(hull);
@@ -210,7 +227,7 @@ public sealed class CameraRig
             // still in the world while it does. A loop turn under way ends where it stands.
             if (onPlanet != wasOnPlanet)
             {
-                progress = Maneuver ? 1f : 0f;
+                progress = ShipWanted ? 1f : 0f;
                 speed = 0f;
                 CameraMath.CutArc(lastUp, ModeUp(hull), CameraMath.Direction(Heading, lastUp, Pitch), out cutAxis, out cutAngle);
                 cutElapsed = 0f;
@@ -223,7 +240,7 @@ public sealed class CameraRig
             Pitch = CameraMath.PitchOf(look, Up);
             AimMain(input, hull, dt);
         }
-        else if (onPlanet && (Turning || progress != (Maneuver ? 1f : 0f)))
+        else if (onPlanet && (Turning || progress != (ShipWanted ? 1f : 0f)))
             Turn(input, hull, dt);
         else
         {
@@ -245,6 +262,17 @@ public sealed class CameraRig
         carryAge = Math.Min(carryAge + dt, PlaceEaseSeconds);
         ArmPitch = Pitch - PlaceDrop(input.Settings) - carry * CarryLeft;
         lastHull = hull;
+
+        var shown = onPlanet && !plane ? Share(progress) : 0f;
+        labelFading = !fresh && (labelFading || plane != wasPlane);
+        if (labelFading)
+        {
+            var step = dt / CameraMath.ManeuverCutSeconds;
+            label += MathHelper.Clamp(shown - label, -step, step);
+            labelFading = label != shown;
+        }
+        else
+            label = shown;
     }
 
     // The heading the mouse's steering axes use: the level camera's target while it is on screen
@@ -295,7 +323,7 @@ public sealed class CameraRig
         if (onPlanet && progress < 1f && !Easing)
         {
             target = LevelHeading(hull, Up, Heading);
-            if (!Maneuver)
+            if (!ShipWanted)
             {
                 levelTarget = target;
                 FollowNose(CameraMath.PitchOf(hull.Forward, Up), dt);
@@ -351,7 +379,7 @@ public sealed class CameraRig
         {
             // A turn out reverses for a new loop; a turn in always finishes.
             var step = 2f * full / TurnReverseSeconds * dt;
-            speed = MathHelper.Clamp((Maneuver ? full : -full) - speed, -step, step) + speed;
+            speed = MathHelper.Clamp((ShipWanted ? full : -full) - speed, -step, step) + speed;
         }
 
         // A big turn takes BigTurnSeconds. Otherwise the share's smoothstep peaks at 1.5 times its
@@ -365,7 +393,7 @@ public sealed class CameraRig
         // The level camera's targets stay frozen until the turn in has finished; on the way out it
         // follows the hull again.
         levelHeading = CameraMath.Flatten(levelHeading, gravityUp, Heading);
-        if (!Maneuver && speed <= 0f)
+        if (!ShipWanted && speed <= 0f)
         {
             levelTarget = LevelHeading(hull, gravityUp, levelHeading);
             FollowNose(CameraMath.PitchOf(hull.Forward, gravityUp), dt);

@@ -82,6 +82,9 @@ internal static class ShipCamera
     private static float zoom = StartZoom;
     private static Vector3D lagged;
     private static Vector2 pendingLook;
+    // The plane camera's share of the framing (CameraTypes.StepShare), and this frame's framing.
+    private static float planeShare;
+    private static CameraTypes.Framing framing;
     private static HkShape sphere;
     private static bool hasSphere;
 
@@ -182,6 +185,9 @@ internal static class ShipCamera
     public static MouseMode Mode =>
         cockpit != null ? MouseModes.Effective(Config.Mode, IsFlying(cockpit)) : Config.Mode;
 
+    // The one place the camera type is chosen: the saved setting.
+    private static bool PlaneCamera => CameraTypes.Known(Config.CameraType) == CameraType.Plane;
+
     public static void AddZoom(int wheelDelta) => zoom = CameraMath.Zoom(zoom, wheelDelta, Config.ZoomMin, Config.ZoomMax);
 
     // Replaces MyThirdPersonSpectator.Update; returns false to let vanilla run.
@@ -207,7 +213,11 @@ internal static class ShipCamera
         var frame = MySession.Static.GameplayFrameCounter;
         var take = controlled != cockpit;
         var snap = take || frame - lastFrame > 1;
-        rig.Step(Input(controlled, gravity, snap, take), Dt);
+        var plane = PlaneCamera;
+        planeShare = CameraTypes.StepShare(planeShare, plane, Dt, snap);
+        framing = CameraTypes.Mix(new CameraTypes.Framing { PivotLevel = Config.PivotLevel, ChasePitch = Config.ChasePitch, LookUpFraming = Config.LookUpFraming },
+            CameraTypes.PlaneFraming(Config.PlanePivotLevel, Config.PlaneChasePitch), planeShare);
+        rig.Step(Input(controlled, gravity, snap, take, plane), Dt);
         pendingLook = Vector2.Zero;
         if (take)
             Take(controlled);
@@ -246,7 +256,8 @@ internal static class ShipCamera
     // This frame's input for the rig. Gravity's up on planets, the cockpit's up in space, with a hard
     // cut between (CameraMath.UpLatch); on planets in free look on Alt, also the cockpit's up through
     // a loop (CameraRig). Mouse on camera keeps gravity's up, since its heading never follows the hull.
-    private static CameraRig.Input Input(MyCockpit controlled, Vector3 gravity, bool fresh, bool take)
+    // The plane camera keeps the cockpit's up everywhere (CameraRig.Settings.Plane).
+    private static CameraRig.Input Input(MyCockpit controlled, Vector3 gravity, bool fresh, bool take, bool plane)
     {
         var strength = gravity.Length();
         var gravityG = strength / MyGravityProviderSystem.G;
@@ -271,13 +282,14 @@ internal static class ShipCamera
             {
                 PitchMin = Config.PitchMin,
                 PitchMax = Config.PitchMax,
-                ChasePitch = Config.ChasePitch,
+                ChasePitch = framing.ChasePitch,
                 ReturnToCenter = Config.ReturnToCenter,
-                Framing = Config.LookUpFraming,
+                Framing = framing.LookUpFraming,
                 FramingBlend = Config.LookUpBlend,
                 LevelOnly = !Config.InvertedView,
                 NoseUpDeg = Config.InvertedNoseUp,
                 NoseDownDeg = Config.InvertedNoseDown,
+                Plane = plane,
             },
             Fresh = fresh,
             Take = take,
@@ -400,7 +412,7 @@ internal static class ShipCamera
         size = CameraMath.EllipseRadius(heading, lengthAxis, widthAxis, halfLength * scale, halfWidth * scale, Config.EllipseShape / 100f);
         // The pivot sits above the hull; a cast from the cockpit head (vanilla's cast origin) keeps it
         // under any ceiling, so the arm never starts on the far side of a roof.
-        var pivot = Collide(cockpit.GetHeadMatrix(true).Translation, CameraMath.Pivot(centerOfMass, pivotUp, top, Config.PivotLevel / 100f));
+        var pivot = Collide(cockpit.GetHeadMatrix(true).Translation, CameraMath.Pivot(centerOfMass, pivotUp, top, framing.PivotLevel / 100f));
         underground = IsUnderground(pivot);
         var distance = MathHelper.Clamp(size * zoom, MinDistance, MaxDistance);
         var look = CameraMath.Direction(heading, up, pitch);

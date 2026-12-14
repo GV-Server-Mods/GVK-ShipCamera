@@ -18,6 +18,8 @@ public class Config : INotifyPropertyChanged
     // Pulsar plugin config dialog.
     private bool enabled = true;
     private MouseMode mode = MouseMode.FreeLookOnAlt;
+    // Owner, 2026-12-13: plane chase, phase 1 of plane mode.
+    private CameraType cameraType = CameraType.Rover;
     private bool cameraRelativeSteering = true;
     // Owner, 2026-12-13: flight-assist compatibility (Steering). A config saved before this value
     // existed has none, and XmlSerializer keeps this default: on, so it loads as "on unless gyro override".
@@ -45,6 +47,8 @@ public class Config : INotifyPropertyChanged
     private bool invertedView = true;
     private float invertedNoseUp = (float)CameraMath.ManeuverNoseUpDeg;
     private float invertedNoseDown = (float)CameraMath.ManeuverNoseDownDeg;
+    private float planePivotLevel = CameraTypes.PlanePivotDefault;
+    private float planeChasePitch = CameraTypes.PlaneChaseDefault;
 
     #endregion
 
@@ -67,9 +71,16 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref mode, value);
     }
 
+    [Dropdown(label: "Camera type", description: "Rover: on planets the camera keeps gravity's up, so the\nhorizon stays level; in a loop it can turn to your vehicle's up\n(Inverted view).\nPlane: the camera keeps your vehicle's up everywhere,\nas in space: it rolls with the plane and follows it\nthrough loops and rolls. It circles a lower point\nand sits just above the flight line (the Plane settings).\nSwitching while seated eases over one second")]
+    public CameraType CameraType
+    {
+        get => cameraType;
+        set => SetField(ref cameraType, value);
+    }
+
     // One dropdown over the two saved values below (MouseModes.SteeringFrom); not saved itself.
     [XmlIgnore]
-    [Dropdown(label: "Camera-relative steering", description: "Free look on Alt.\nCamera-relative: the mouse turns the ship the way the camera\nsees it, so mouse up still raises the nose on screen\nwhen you fly upside down.\nOff: the mouse turns the ship in its own axes, as in vanilla.\nAlways on: camera-relative all the time.\nOn unless gyro override (default): camera-relative, but while\nany gyro on the ship has Override on, the mouse works\nas in vanilla, so the plugin doesn't fight scripts or mods\nthat fly the ship through Override (flight assists, for\nexample). Camera-relative returns when Override is off")]
+    [Dropdown(label: "Camera-relative steering", description: "Free look on Alt.\nCamera-relative: the mouse turns the ship the way the camera\nsees it, so mouse up still raises the nose on screen\nwhen you fly upside down.\nOff: the mouse turns the ship in its own axes, as in vanilla.\nAlways on: camera-relative all the time.\nOn unless gyro override (default): camera-relative, but while\nany gyro on the ship has Override on, the mouse works\nas in vanilla, so the plugin doesn't fight scripts or mods\nthat fly the ship through Override (flight assists, for\nexample). Camera-relative returns when Override is off.\nIn the plane camera the camera rolls with the ship,\nso every choice steers in the ship's own axes")]
     public CameraSteering Steering
     {
         get => MouseModes.SteeringFrom(cameraRelativeSteering, stepAsideForGyroOverride);
@@ -119,7 +130,7 @@ public class Config : INotifyPropertyChanged
     }
 
     [Separator("Tuning")]
-    [Slider(0f, 150f, 5f, description: "Height of the point the camera circles:\n0% is the centre of mass, 100% the roof,\n150% half your vehicle's height above the roof.\nHigher lifts the camera to look down on your vehicle;\nlower brings it level with it", unit: "%")]
+    [Slider(0f, 150f, 5f, description: "Rover camera. Height of the point the camera circles:\n0% is the centre of mass, 100% the roof,\n150% half your vehicle's height above the roof.\nHigher lifts the camera to look down on your vehicle;\nlower brings it level with it", unit: "%")]
     public float PivotLevel
     {
         get => pivotLevel;
@@ -154,7 +165,7 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref lookUpBlend, value);
     }
 
-    [Slider(0f, 35f, 1f, label: "Look-up framing", description: "When you look up, the view tilts up to this much more\nthan the camera swings, so you see past your vehicle\ninstead of at its belly.\nHigher drops your vehicle further down the screen;\n0° keeps it in the middle", unit: "°")]
+    [Slider(0f, 35f, 1f, label: "Look-up framing", description: "Rover camera. When you look up, the view tilts up\nto this much more than the camera swings,\nso you see past your vehicle instead of at its belly.\nHigher drops your vehicle further down the screen;\n0° keeps it in the middle", unit: "°")]
     public float LookUpFraming
     {
         get => lookUpFraming;
@@ -189,7 +200,7 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref zoomMax, value);
     }
 
-    [Slider(-45f, 15f, 1f, label: "Chase angle", description: "Free look on Alt: the view's angle to your vehicle's nose\nwhile the camera follows behind.\nLower lifts the camera to look down on your vehicle;\nhigher brings it level, and above 0° it looks up", unit: "°")]
+    [Slider(-45f, 15f, 1f, label: "Chase angle", description: "Rover camera, free look on Alt: the view's angle\nto your vehicle's nose while the camera follows behind.\nLower lifts the camera to look down on your vehicle;\nhigher brings it level, and above 0° it looks up", unit: "°")]
     public float ChasePitch
     {
         get => chasePitch;
@@ -197,7 +208,7 @@ public class Config : INotifyPropertyChanged
     }
 
     [Separator("Inverted view")]
-    [Checkbox(label: "Inverted view", description: "Free look on Alt, on planets.\nOn: in a loop or a split-S the camera turns to your vehicle's up\nand follows it over the top; INVERTED VIEW shows meanwhile.\nOff: the camera always keeps gravity's up,\nso it swings round at the top of a loop\nand at the bottom of a split-S.\nTurned off during a loop, it takes effect once the loop ends")]
+    [Checkbox(label: "Inverted view", description: "Rover camera, free look on Alt, on planets.\nOn: in a loop or a split-S the camera turns to your vehicle's up\nand follows it over the top; INVERTED VIEW shows meanwhile.\nOff: the camera always keeps gravity's up,\nso it swings round at the top of a loop\nand at the bottom of a split-S.\nTurned off during a loop, it takes effect once the loop ends")]
     public bool InvertedView
     {
         get => invertedView;
@@ -216,6 +227,21 @@ public class Config : INotifyPropertyChanged
     {
         get => invertedNoseDown;
         set => SetField(ref invertedNoseDown, value);
+    }
+
+    [Separator("Plane")]
+    [Slider(CameraTypes.PivotMin, CameraTypes.PivotMax, 5f, label: "Plane: pivot level", description: "Plane camera. Height of the point the camera circles:\n0% is the centre of mass, 100% the roof.\nHigher puts the plane lower on screen;\nlower centres it", unit: "%")]
+    public float PlanePivotLevel
+    {
+        get => planePivotLevel;
+        set => SetField(ref planePivotLevel, value);
+    }
+
+    [Slider(CameraTypes.ChaseMin, CameraTypes.ChaseMax, 1f, label: "Plane: chase angle", description: "Plane camera, free look on Alt: the view's angle\nto the plane's nose while the camera follows behind.\nLower lifts the camera to look down on the plane;\nhigher brings it level with the flight line,\nwhere the plane hides what lies ahead", unit: "°")]
+    public float PlaneChasePitch
+    {
+        get => planeChasePitch;
+        set => SetField(ref planeChasePitch, value);
     }
 
     // The nose angles' slider range, CameraRig keeps them in it too (CameraMath.NoseAngle). Below

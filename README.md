@@ -21,6 +21,15 @@ Made for the GV: Deserts of Kharak server, and works on any server. The vanilla 
 
 The cockpit stays the game's camera controller, so WeaponCore's reticle, click-to-target and manual turret aim keep working and aim where the camera looks.
 
+## Camera types
+
+**Camera type** in Settings picks how the camera holds its up.
+
+- **Rover** (default): everything this page describes. On planets the camera keeps gravity's up, so the horizon stays level, and turns to the ship's up only for a loop (see Loops).
+- **Plane**: a chase camera for aircraft. The camera keeps the ship's up on planets as well as in space: it rolls with the plane, follows its heading, trails a pull by a tenth of a second's turn and catches up, and stays behind the plane through loops, rolls, split-Ss and knife edges with no switch of view. It circles a point a quarter of the way from the centre of mass to the roof (**Plane: pivot level**, 25%) and looks along the flight line from 7° above it (**Plane: chase angle**, -7°), so the plane sits just below the middle of the screen with the way ahead clear above it. Look-up framing is off. Inverted view and its label, and the bank hold, never run; the Inverted view settings are ignored. The mouse steers in the plane's own axes, as in vanilla, whatever **Camera-relative steering** says, since the camera's axes are the plane's. Free look on Alt, Return to center, zoom, the ground floor, the collision cast and the steady framing work as in the rover camera.
+
+Switching the type while seated eases: the view turns between the level camera and the ship camera as it does for a loop (one second, a little longer with a big roll to make), and the pivot and chase angle ease over the same second. Nothing flips. Switched to Plane during a loop, the INVERTED VIEW label fades out over a second.
+
 ## Mouse modes
 
 Press **`/`** while piloting in third person to cycle the modes: free look on Alt, mouse on camera, vanilla, and back to free look on Alt. A note on screen shows the new mode. A seat that isn't flying the ship (a passenger seat, or a cockpit while another one has control) uses mouse on camera, since its mouse can't steer, or vanilla if you pick it; there `/` switches between those two, and your chosen mode is kept for when you fly.
@@ -41,7 +50,7 @@ Free look on Alt follows the hull because the mouse steers the hull there; mouse
 
 **Inverted view** in Settings turns all this off: the camera then keeps gravity's up and swings round at the top of a loop and the bottom of a split-S, as a level camera must. Turned off during a loop, it takes effect once that loop ends. **Inverted view: nose-up angle** (57° to 89°) and **nose-down angle** (57° to 82°) set where it switches. Neither goes under 57°: a wide barrel roll (a slow roll with a hard pull) lifts or drops the nose to 54° while upside down, and 57° keeps it on the level horizon. The nose-down angle stops at 82°: a dive at 85° would then never switch, and the level camera turns round abruptly at the bottom. The nose-down default used to be 75°; it is now 60°, so dives and split-Ss switch earlier.
 
-**Limits.** Fast aircraft maneuvers such as a split-S are outside what this rover camera is tuned for; a separate airplane mode is planned.
+**Limits.** Fast aircraft maneuvers such as a split-S are outside what the rover camera is tuned for; fly aircraft with the Plane camera type.
 
 `/` is unbound in vanilla and in WeaponCore, which uses Alt, Ctrl, Shift, R, Middle mouse, NumPad0, Decimal and Page Up/Down. Rebind it with **Mouse mode key** in Settings.
 
@@ -53,8 +62,11 @@ Each setting's tooltip in game says what raising and lowering it does.
 
 The look limits are soft: the view slows over the last 12° before a limit instead of stopping dead there, and never moves past it. This holds for free look, for the chase and in a loop; if the turn into or out of a loop leaves the view past a limit, the chase brings it back instead of snapping it.
 
+Pivot level, Look-up framing, Chase angle and the Inverted view settings apply to the rover camera; the plane camera has its own two settings at the end.
+
 | Setting | Default | Higher | Lower |
 |---|---|---|---|
+| Camera type | Rover | | Plane: the ship's up everywhere (see Camera types) |
 | Pivot level | 100% | camera looks down on your vehicle; 150% is half its height above the roof | camera level with your vehicle; 0% is the centre of mass |
 | Ground floor | 2.5 m | camera stays clear of rocks and bumps | camera looks up from closer to the ground |
 | Look down limit | -60° | | look further down, to -89° |
@@ -69,6 +81,8 @@ The look limits are soft: the view slows over the last 12° before a limit inste
 | Inverted view | on | | off: gravity's up always; the camera swings round at the top of a loop |
 | Inverted view: nose-up angle | 75° | keeps the level camera longer in a climb, to 89° | switches earlier in a climb, down to 57° |
 | Inverted view: nose-down angle | 60° (75° before) | keeps the level camera longer in a dive, to 82° | switches earlier in a dive or a split-S, down to 57° |
+| Plane: pivot level | 25% | the plane sits lower on screen; 100% is the roof, 150% half its height above it | the plane is centred; 0% is the centre of mass |
+| Plane: chase angle | -7° | camera level with the flight line, where the plane hides the way ahead; above 0° it looks up | camera higher, looking down on the plane |
 
 ## Build
 
