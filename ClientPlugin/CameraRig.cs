@@ -44,17 +44,19 @@ public sealed class CameraRig
     public const double TurnRollDegPerSec = 90.0;
 
     // Owner, 2026-12-13: a split-S took too long to turn the picture upright (three seconds at the
-    // roll's 90 degrees a second). A turn that starts with more than BigRollDeg of roll to make takes
-    // BigTurnSeconds instead, on a flat-topped S-curve (BigShare): the share speeds up over the
-    // turn's first BigEaseIn, runs steady, and slows to a stop over its last BigEaseOut, each ramp a
-    // smoothstep of speed. At the same length it peaks lower than a smoothstep (1.33 times its average
-    // speed, not 1.5). The longer start keeps the roll gentle while the plane is still pulling through
-    // the dive, when the camera's turn adds to the plane's: after the loop view ends the camera turns
-    // no faster than 1.3 times the plane (TransitionTests). 2.3 seconds is the shortest that holds it.
+    // roll's 90 degrees a second, then 2.3, "still just a little too slow to catch up"). A turn that
+    // starts with more than BigRollDeg of roll to make takes BigTurnSeconds instead, on a flat-topped
+    // S-curve (BigShare): the share speeds up over the turn's first BigEaseIn, runs steady, and slows
+    // to a stop over its last BigEaseOut, each ramp a smoothstep of speed. At the same length it peaks
+    // lower than a smoothstep (1.33 times its average speed, not 1.5). The owner chose speed over
+    // swing: after the loop view ends the camera turns up to 1.65 times as fast as the plane
+    // (TransitionTests). The longer end keeps the mouse's steering axes within 3.5 degrees a frame
+    // (RigTests); a longer start would turn the camera a little slower against the plane (1.60) but
+    // step the axes 3.8.
     public const double BigRollDeg = 100.0;
-    public const float BigTurnSeconds = 2.3f;
-    public const float BigEaseIn = 0.3f;
-    public const float BigEaseOut = 0.2f;
+    public const float BigTurnSeconds = 1.9f;
+    public const float BigEaseIn = 0.2f;
+    public const float BigEaseOut = 0.3f;
 
     // Owner, 2026-12-13: entering and leaving the loop view, the camera's place round the plane (the
     // pivot's raise and the Look-up framing's drop of the arm) moved within the view's one-second

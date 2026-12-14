@@ -105,7 +105,7 @@ public class SettleTests
     }
 
     // Owner, 2026-12-13: every motion of the turn starts and stops slowly, and a split-S turns the
-    // picture upright in about 2.2 seconds. Its half roll is a big turn (CameraRig.BigRollDeg): it
+    // picture upright in about two seconds. Its half roll is a big turn (CameraRig.BigRollDeg): it
     // takes CameraRig.BigTurnSeconds on the flat-topped S-curve, from rest to a steady roll and back
     // to rest. Over the turn's first and last twentieth the roll runs under a quarter of its peak; the
     // old flat cap reached its full 70 degrees a second within four frames.
