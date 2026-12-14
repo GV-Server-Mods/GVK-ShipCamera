@@ -225,8 +225,8 @@ public class CameraMathTests
     }
 
     // Owner, 2026-12-13: the camera spun round the plane in a loop. The loop rule switches to the
-    // ship's up once the nose passes 75 degrees above or below the horizon, and back once the plane
-    // is upright again. A roll alone never switches (owner: a barrel roll yanked the camera).
+    // ship's up once the nose passes 75 degrees above or 60 below the horizon (the defaults), and back
+    // once the plane is upright again. A roll alone never switches (owner: a barrel roll yanked the camera).
     private static MatrixD Attitude(double noseUpDeg, double bankDeg) =>
         MatrixD.CreateRotationZ(MathHelper.ToRadians(bankDeg)) * MatrixD.CreateRotationX(MathHelper.ToRadians(noseUpDeg));
 
@@ -248,7 +248,7 @@ public class CameraMathTests
     [InlineData(40.0, 0.0)]     // rover climbing a 40 degree slope
     [InlineData(60.0, 0.0)]     // rover on a 60 degree slope
     [InlineData(70.0, 0.0)]
-    [InlineData(-60.0, 0.0)]    // rover down a 60 degree slope
+    [InlineData(-59.0, 0.0)]    // rover down a 59 degree slope (the nose-down angle is 60)
     [InlineData(0.0, 30.0)]     // rover across a 30 degree side slope
     [InlineData(30.0, 30.0)]    // rover climbing across a slope
     [InlineData(10.0, 180.0)]   // rover on its roof
@@ -301,7 +301,7 @@ public class CameraMathTests
         {
             var hull = BankedPull(pitched, bankDeg);
             on = CameraMath.Maneuvering(hull.Up, hull.Forward, Up, on);
-            oldRule |= Math.Abs(CameraMath.PitchOf(hull.Forward, Up)) > CameraMath.ManeuverNoseDeg + 0.5;
+            oldRule |= Math.Abs(CameraMath.PitchOf(hull.Forward, Up)) > 75.5;
             if (on && switchedAt < 0.0)
                 switchedAt = pitched;
         }
@@ -311,7 +311,8 @@ public class CameraMathTests
     }
 
     // A loop pitches the nose through 360 degrees: the ship's up from 75 degrees until the plane is
-    // upright again near the bottom.
+    // upright again near the bottom, with the nose under 50 degrees down (10 under the nose-down
+    // angle).
     [Fact]
     public void LoopKeepsTheShipsUpUntilUpright()
     {
@@ -319,9 +320,9 @@ public class CameraMathTests
         for (var nose = 0; nose <= 360; nose++)
         {
             on = Maneuvering(nose, 0.0, on);
-            if (nose <= 75 || nose >= 300)
+            if (nose <= 75 || nose >= 310)
                 Assert.False(on, $"ship's up at nose {nose}");
-            else if (nose >= 76 && nose <= 290)
+            else if (nose >= 76 && nose <= 309)
                 Assert.True(on, $"gravity's up at nose {nose}");
         }
     }

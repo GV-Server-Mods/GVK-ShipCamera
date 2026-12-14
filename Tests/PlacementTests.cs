@@ -42,13 +42,14 @@ public class PlacementTests
         _ => throw new ArgumentException(name),
     };
 
-    internal static Steps Fly(IEnumerable<MatrixD> flight, float framing, bool onPlanet = true)
+    internal static Steps Fly(IEnumerable<MatrixD> flight, float framing, bool onPlanet = true, float noseUp = 0f, float noseDown = 0f)
     {
         var steps = new Steps();
         var rig = new CameraRig();
         var settings = new CameraRig.Settings
         {
             PitchMin = -60f, PitchMax = 85f, ChasePitch = -15f, ReturnToCenter = true, Framing = framing, FramingBlend = Blend,
+            NoseUpDeg = noseUp, NoseDownDeg = noseDown,
         };
         var k = 0;
         var phase = 0;
@@ -128,9 +129,9 @@ public class PlacementTests
         new Peak("fast climb 90", 0f, 0.052, 0.10, 0.036, 0.04),
         new Peak("fast climb 90", 17.5f, 0.142, 0.35, 0.049, 0.10),
         new Peak("fast climb 90", 35f, 0.211, 0.53, 0.059, 0.13),
-        new Peak("loop 120", 0f, 0.069, 0.12, 0.032, 0.03),
-        new Peak("loop 120", 17.5f, 0.193, 0.47, 0.032, 0.03),
-        new Peak("loop 120", 35f, 0.276, 0.69, 0.032, 0.03),
+        new Peak("loop 120", 0f, 0.069, 0.12, 0.030, 0.03),
+        new Peak("loop 120", 17.5f, 0.193, 0.47, 0.030, 0.03),
+        new Peak("loop 120", 35f, 0.276, 0.69, 0.030, 0.03),
     };
 
     public static IEnumerable<object[]> AllPeaks() => Peaks.Select(p => new object[] { p });

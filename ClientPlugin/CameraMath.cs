@@ -188,37 +188,57 @@ public static class CameraMath
     }
 
     // Owner, 2026-12-13: in a backward loop the level camera spun round the plane, because the nose's
-    // direction across the ground flips as it passes straight up. Once the nose goes past 75 degrees
-    // above or below the horizon (a loop or a split-S), the camera uses the ship's up instead, as in
-    // space, and rolls over the top with the plane. It keeps the ship's up while the plane stays
-    // inverted after that, and leaves it once the plane is upright again (rolled under 80 degrees,
-    // nose under 65). A roll alone never switches: a barrel roll or inverted flight reached by rolling
+    // direction across the ground flips as it passes straight up. Once the nose goes past the nose-up
+    // angle (75 degrees) or the nose-down angle (60), in a loop or a split-S, the camera uses the
+    // ship's up instead, as in space, and rolls over the top with the plane. It keeps the ship's up
+    // while the plane stays inverted after that, and leaves it once the plane is upright again
+    // (rolled under 80 degrees, nose 10 degrees under its side's angle). A roll alone never switches: a barrel roll or inverted flight reached by rolling
     // keeps the level horizon (owner, 2026-12-13: the switch yanked the camera in a barrel roll).
     // The gap between the entry and exit levels keeps a hull near a level from switching back and
     // forth; there is no timed wait (owner: "quick but smooth transitions").
     // Owner, 2026-12-13: a loop flown with some bank never got its nose past 75 degrees (a 15 degree
     // bank tops out at exactly 75), so the camera spun over the top as before. The camera also switches
-    // when the plane goes over the top: nose past 60 degrees with the plane tilted more than 90 degrees
-    // from upright. A barrel roll keeps its nose low, and a rover would have to be upside down on a
-    // slope steeper than 60 degrees.
-    public const double ManeuverNoseDeg = 75.0;
-    public const double ManeuverOverTopNoseDeg = 60.0;
+    // when the plane goes over the top: nose 15 degrees under its side's angle (at least
+    // ManeuverOverTopMinDeg) with the plane tilted more than 90 degrees from upright.
+    // Owner, 2026-12-13: the nose angles are settings, one for nose up and one for nose down
+    // (Config.InvertedNoseUp, InvertedNoseDown), each used on its own side. The tilted-over entry is
+    // ManeuverOverTopGapDeg under the angle and the exit ManeuverExitGapDeg under it. The tilted-over
+    // entry never goes under ManeuverOverTopMinDeg: a wide barrel roll (30 degrees a second of roll
+    // with a 40 degree a second pull) has its nose 53.5 degrees up or down while upside down, and a
+    // rover tumbling down a steep slope on its roof is no loop either. The angles themselves stop at
+    // ManeuverOverTopMinDeg too, and the nose-down angle at ManeuverNoseDownMaxDeg: an 85 degree dive
+    // with a higher angle never switches, and the level camera flips through its bottom (a one-frame
+    // change of 28.6, over the limit of 25).
+    public const double ManeuverNoseUpDeg = 75.0;
+    public const double ManeuverNoseDownDeg = 60.0;
+    public const double ManeuverNoseUpMaxDeg = 89.0;
+    public const double ManeuverNoseDownMaxDeg = 82.0;
+    public const double ManeuverOverTopGapDeg = 15.0;
+    public const double ManeuverOverTopMinDeg = 57.0;
+    public const double ManeuverExitGapDeg = 10.0;
     public const double ManeuverOverTopTiltDeg = 90.0;
-    public const double ManeuverNoseExitDeg = 65.0;
     public const double ManeuverTiltExitDeg = 80.0;
     // How long the turn between the level camera and the ship camera for a loop takes, as a
     // smoothstep (owner, 2026-12-13: a quarter second was far too fast); see CameraRig.
     public const float ManeuverCutSeconds = 1f;
 
-    // was is the state on the last frame: it picks the entry rule (nose only) or the exit rule.
-    public static bool Maneuvering(Vector3D hullUp, Vector3D hullForward, Vector3D gravityUp, bool was)
+    // A nose angle setting kept in its range; 0 or NaN gives the default.
+    public static double NoseAngle(float setting, double defaultDeg, double maxDeg) =>
+        setting > 0f ? MathHelper.Clamp(setting, ManeuverOverTopMinDeg, maxDeg) : defaultDeg;
+
+    // was is the state on the last frame: it picks the entry rule or the exit rule. upDeg and downDeg
+    // are the nose angles above and below the horizon.
+    public static bool Maneuvering(Vector3D hullUp, Vector3D hullForward, Vector3D gravityUp, bool was,
+        double upDeg = ManeuverNoseUpDeg, double downDeg = ManeuverNoseDownDeg)
     {
-        var nose = Math.Abs(PitchOf(hullForward, gravityUp));
+        var pitch = PitchOf(hullForward, gravityUp);
+        var nose = Math.Abs(pitch);
+        var angle = pitch >= 0f ? upDeg : downDeg;
         var tilt = MathHelper.ToDegrees(Math.Acos(MathHelper.Clamp(Vector3D.Dot(hullUp, gravityUp), -1.0, 1.0)));
         if (!was)
-            return nose > ManeuverNoseDeg || (nose > ManeuverOverTopNoseDeg && tilt > ManeuverOverTopTiltDeg);
+            return nose > angle || (nose > Math.Max(angle - ManeuverOverTopGapDeg, ManeuverOverTopMinDeg) && tilt > ManeuverOverTopTiltDeg);
 
-        return tilt > ManeuverTiltExitDeg || nose > ManeuverNoseExitDeg;
+        return tilt > ManeuverTiltExitDeg || nose > angle - ManeuverExitGapDeg;
     }
 
     // Owner, 2026-12-13: a marker while the camera rides the ship's up for a loop. Its opacity is the

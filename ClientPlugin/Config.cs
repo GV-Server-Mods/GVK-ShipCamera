@@ -41,6 +41,10 @@ public class Config : INotifyPropertyChanged
     private float zoomMin = 1.5f;
     private float zoomMax = 8f;
     private float chasePitch = -15f;
+    // Owner, 2026-12-13: the loop view can be turned off, and its nose angles set per side.
+    private bool invertedView = true;
+    private float invertedNoseUp = (float)CameraMath.ManeuverNoseUpDeg;
+    private float invertedNoseDown = (float)CameraMath.ManeuverNoseDownDeg;
 
     #endregion
 
@@ -191,6 +195,36 @@ public class Config : INotifyPropertyChanged
         get => chasePitch;
         set => SetField(ref chasePitch, value);
     }
+
+    [Separator("Inverted view")]
+    [Checkbox(label: "Inverted view", description: "Free look on Alt, on planets.\nOn: in a loop or a split-S the camera turns to your vehicle's up\nand follows it over the top; INVERTED VIEW shows meanwhile.\nOff: the camera always keeps gravity's up,\nso it swings round at the top of a loop\nand at the bottom of a split-S.\nTurned off during a loop, it takes effect once the loop ends")]
+    public bool InvertedView
+    {
+        get => invertedView;
+        set => SetField(ref invertedView, value);
+    }
+
+    [Slider(InvertedAngleMin, InvertedNoseUpMax, 1f, label: "Inverted view: nose-up angle", description: "How steeply the nose must climb before the camera\nturns to your vehicle's up: 15° less (but at least 57°)\nonce the plane is past upside down, and back 10° below.\nLower switches earlier in a climb;\nhigher keeps the level camera longer.\nIt stops at 57°: a wide barrel roll lifts the nose to 54°", unit: "°")]
+    public float InvertedNoseUp
+    {
+        get => invertedNoseUp;
+        set => SetField(ref invertedNoseUp, value);
+    }
+
+    [Slider(InvertedAngleMin, InvertedNoseDownMax, 1f, label: "Inverted view: nose-down angle", description: "How steeply the nose must dive before the camera\nturns to your vehicle's up: 15° less (but at least 57°)\nonce the plane is past upside down, and back 10° above.\nLower switches earlier in a dive or a split-S;\nhigher keeps the level camera longer.\nIt stops at 57°: a wide barrel roll drops the nose to 54°.\nIt stops at 82°: a dive that never reaches the angle\nflips the level camera at the bottom", unit: "°")]
+    public float InvertedNoseDown
+    {
+        get => invertedNoseDown;
+        set => SetField(ref invertedNoseDown, value);
+    }
+
+    // The nose angles' slider range, CameraRig keeps them in it too (CameraMath.NoseAngle). Below
+    // InvertedAngleMin a wide barrel roll would switch views (its nose reaches 53.5 degrees); above
+    // InvertedNoseDownMax an 85 degree dive never switches, and the level camera flips through its
+    // bottom (one-frame change 28.6, over the limit of 25).
+    public const float InvertedAngleMin = (float)CameraMath.ManeuverOverTopMinDeg;
+    public const float InvertedNoseUpMax = (float)CameraMath.ManeuverNoseUpMaxDeg;
+    public const float InvertedNoseDownMax = (float)CameraMath.ManeuverNoseDownMaxDeg;
 
     // Keeps every slider value inside its slider's range, so a hand-edited config file can't push the
     // camera beyond what the dialog allows (for example the pivot far above the grid).

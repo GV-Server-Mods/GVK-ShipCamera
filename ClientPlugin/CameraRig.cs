@@ -29,9 +29,10 @@ public sealed class CameraRig
     // move. The line holds only while the wings are near level: it fades out as they tilt from
     // LineWingFullDeg to LineWingNoneDeg (a knife edge in a barrel roll), and as the plane tilts past
     // upside down, from 90 degrees to LineFadedTiltDeg, where it points back the way the plane came.
-    // With the nose past CameraMath.ManeuverOverTopNoseDeg the loop view has started by then.
+    // With the nose past the tilted-over entry (CameraMath.Maneuvering) the loop view has started by
+    // then.
     public const double SteepNoseStartDeg = 30.0;
-    public const double SteepNoseFullDeg = CameraMath.ManeuverNoseDeg;
+    public const double SteepNoseFullDeg = 75.0;
     public const double LineWingFullDeg = 30.0;
     public const double LineWingNoneDeg = 60.0;
     public const double LineFadedTiltDeg = 100.0;
@@ -81,6 +82,12 @@ public sealed class CameraRig
         // Look-up framing and its blend (CameraMath.FramedPitch), for ArmPitch.
         public float Framing;
         public float FramingBlend;
+        // Inverted view off: no new loops, the level camera (Config.InvertedView).
+        public bool LevelOnly;
+        // The nose angles the loop view starts at (Config.InvertedNoseUp, InvertedNoseDown); 0 is
+        // CameraMath's default, and CameraMath.NoseAngle keeps them in the sliders' range.
+        public float NoseUpDeg;
+        public float NoseDownDeg;
     }
 
     public struct Input
@@ -172,7 +179,13 @@ public sealed class CameraRig
         if (onPlanet)
             gravityUp = input.GravityUp;
         var fresh = input.Fresh || input.Take;
-        Maneuver = onPlanet && input.Chasing && CameraMath.Maneuvering(hull.Up, hull.Forward, gravityUp, !fresh && Maneuver);
+        var s = input.Settings;
+        // Inverted view off stops new loops; one under way ends by the usual exit, since leaving it
+        // at once could turn the camera out while the nose points straight down (a one-frame change
+        // of 62 in a 120 degree a second loop).
+        Maneuver = onPlanet && input.Chasing && (!s.LevelOnly || !fresh && Maneuver) && CameraMath.Maneuvering(hull.Up, hull.Forward, gravityUp, !fresh && Maneuver,
+            CameraMath.NoseAngle(s.NoseUpDeg, CameraMath.ManeuverNoseUpDeg, CameraMath.ManeuverNoseUpMaxDeg),
+            CameraMath.NoseAngle(s.NoseDownDeg, CameraMath.ManeuverNoseDownDeg, CameraMath.ManeuverNoseDownMaxDeg));
 
         if (fresh)
         {
