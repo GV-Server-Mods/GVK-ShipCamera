@@ -87,8 +87,10 @@ public class RigTests
     }
 
     // In every flight the steering axis turns smoothly with the blend: no frame turns it more than
-    // the plane itself turns plus SteeringStepDeg.
-    private const double SteeringStepDeg = 3.0;
+    // the plane itself turns plus SteeringStepDeg. The axes roll with the picture; with the split-S
+    // roll on an S-curve peaking at CameraRig.TurnRollDegPerSec, the largest step is 3.4 degrees
+    // (2.4 under the old flat cap).
+    private const double SteeringStepDeg = 3.5;
 
     [Theory]
     [MemberData(nameof(TransitionTests.AllPeaks), MemberType = typeof(TransitionTests))]
@@ -164,8 +166,11 @@ public class RigTests
         var looked = Hold(left);
         Assert.True(looked.MostChange() <= still.MostChange() + left / Dt + 1.0, $"{looked.MostChange():F1} against {still.MostChange():F1}");
 
+        // The yaw, about two different ups, adds a roll between the cameras, which stretches the turn
+        // by five frames (CameraRig.TurnRollDegPerSec).
         var end = entry + 59;
-        Assert.Equal(1f, looked.Shares[end]);
+        Assert.InRange(looked.Shares[end], 0.99f, 1f);
+        Assert.InRange(looked.Shares.FindIndex(entry, s => s >= 1f) - end, 0, 6);
         var hull = looked.Hulls[end];
         var turned = CameraMath.YawBetween(CameraMath.Flatten(still.Views[end].Forward, hull.Up, hull.Forward),
             CameraMath.Flatten(looked.Views[end].Forward, hull.Up, hull.Forward), hull.Up);

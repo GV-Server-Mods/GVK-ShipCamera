@@ -36,17 +36,21 @@ public sealed class CameraRig
     public const double LineWingNoneDeg = 60.0;
     public const double LineFadedTiltDeg = 100.0;
 
-    // The blend rolls the view no faster than this (degrees a second), so a turn with a half roll to
-    // make (a split-S, where the picture turns upright) takes longer than ManeuverCutSeconds. A loop
-    // has no roll to make and keeps the one second.
-    public const double TurnRollDegPerSec = 70.0;
+    // The blend's roll of the picture peaks at this speed (degrees a second): a turn with a half roll
+    // to make (a split-S, where the picture turns upright) stretches past ManeuverCutSeconds, about
+    // three seconds for a full half roll. A loop has no roll to make and keeps the one second. Owner,
+    // 2026-12-13: every motion of the turn starts and stops slowly. The stretch keeps the roll on the
+    // share's S-curve; a flat cap at 70 reached its speed in a few frames and stopped as sharply.
+    public const double TurnRollDegPerSec = 90.0;
 
     // Owner, 2026-12-13: entering and leaving the loop view, the camera's place round the plane (the
     // pivot's raise and the Look-up framing's drop of the arm) moved within the view's one-second
     // turn, mostly in its first half: at full framing the plane shifted some 13 degrees on screen in
     // about half a second. The place now has its own ease over this many seconds (a smoothstep), so
-    // it moves at under half that speed. Steady flight, in either view, is placed as before.
-    public const float PlaceEaseSeconds = 2f;
+    // it moves slower. Steady flight, in either view, is placed as before. Owner, 2026-12-13: two
+    // seconds felt slow; 1.5 is the shortest that keeps the plane's shift on screen within
+    // PlacementTests' target (0.25 degrees a frame) at full framing.
+    public const float PlaceEaseSeconds = 1.5f;
 
     // The blend's roll is followed while the rest of the turn is under 120 degrees and held once it
     // passes 150 (see Blend): the cosines of half those angles.
@@ -289,6 +293,8 @@ public sealed class CameraRig
             speed = full;
             turn = rest = QuaternionD.Identity;
             twist = sweep = 0.0;
+            // The roll to make, so the turn's length is known from its first frame.
+            Blend(hull, 0f);
         }
         else if (progress >= 1f)
         {
@@ -307,6 +313,7 @@ public sealed class CameraRig
             speed = -full;
             turn = rest = QuaternionD.Identity;
             twist = sweep = 0.0;
+            Blend(hull, 1f);
         }
         else if (speed <= 0f)
         {
@@ -315,9 +322,10 @@ public sealed class CameraRig
             speed = MathHelper.Clamp((Maneuver ? full : -full) - speed, -step, step) + speed;
         }
 
-        var rate = 6f * progress * (1f - progress) * sweep;
-        var most = rate > 1e-6 ? (float)(TurnRollDegPerSec / rate) : float.MaxValue;
-        progress = MathHelper.Clamp(progress + MathHelper.Clamp(speed, -most, most) * dt, 0f, 1f);
+        // The share's smoothstep peaks at 1.5 times its average speed, so the roll peaks at 1.5 * sweep
+        // over the turn's length: the turn stretches to keep that at TurnRollDegPerSec.
+        var stretch = Math.Max(1.0, 1.5 * sweep * CameraMath.ManeuverCutSeconds / TurnRollDegPerSec);
+        progress = MathHelper.Clamp(progress + speed / (float)stretch * dt, 0f, 1f);
         var share = Smoothstep(progress);
 
         // The level camera's targets stay frozen until the turn in has finished; on the way out it

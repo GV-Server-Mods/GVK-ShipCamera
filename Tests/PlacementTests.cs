@@ -119,18 +119,18 @@ public class PlacementTests
     // a slow climb at full framing moved 0.217 m (0.53 degrees) a frame entering.
     internal static readonly Peak[] Peaks =
     {
-        new Peak("slow climb 20", 0f, 0.034, 0.04, 0.017, 0.01),
-        new Peak("slow climb 20", 17.5f, 0.063, 0.14, 0.025, 0.05),
-        new Peak("slow climb 20", 35f, 0.081, 0.19, 0.028, 0.06),
-        new Peak("medium climb 45", 0f, 0.040, 0.06, 0.033, 0.04),
-        new Peak("medium climb 45", 17.5f, 0.067, 0.17, 0.056, 0.12),
-        new Peak("medium climb 45", 35f, 0.107, 0.27, 0.070, 0.16),
-        new Peak("fast climb 90", 0f, 0.052, 0.10, 0.045, 0.06),
-        new Peak("fast climb 90", 17.5f, 0.143, 0.35, 0.072, 0.16),
-        new Peak("fast climb 90", 35f, 0.212, 0.53, 0.088, 0.20),
-        new Peak("loop 120", 0f, 0.069, 0.13, 0.030, 0.03),
-        new Peak("loop 120", 17.5f, 0.194, 0.48, 0.030, 0.03),
-        new Peak("loop 120", 35f, 0.277, 0.69, 0.029, 0.03),
+        new Peak("slow climb 20", 0f, 0.041, 0.04, 0.025, 0.01),
+        new Peak("slow climb 20", 17.5f, 0.084, 0.19, 0.039, 0.08),
+        new Peak("slow climb 20", 35f, 0.109, 0.26, 0.044, 0.09),
+        new Peak("medium climb 45", 0f, 0.042, 0.06, 0.026, 0.02),
+        new Peak("medium climb 45", 17.5f, 0.088, 0.20, 0.040, 0.08),
+        new Peak("medium climb 45", 35f, 0.115, 0.27, 0.048, 0.10),
+        new Peak("fast climb 90", 0f, 0.052, 0.10, 0.036, 0.04),
+        new Peak("fast climb 90", 17.5f, 0.142, 0.35, 0.049, 0.10),
+        new Peak("fast climb 90", 35f, 0.211, 0.53, 0.059, 0.13),
+        new Peak("loop 120", 0f, 0.069, 0.12, 0.032, 0.03),
+        new Peak("loop 120", 17.5f, 0.193, 0.47, 0.032, 0.03),
+        new Peak("loop 120", 35f, 0.276, 0.69, 0.032, 0.03),
     };
 
     public static IEnumerable<object[]> AllPeaks() => Peaks.Select(p => new object[] { p });

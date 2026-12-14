@@ -43,6 +43,15 @@ internal static class Flights
         }
     }
 
+    // A steady pull at pullDeg a second for the given seconds, from wings banked bankDeg (the heading
+    // turns as it pulls) and rolling rollDeg a second: into the loop view and on over the top.
+    public static IEnumerable<MatrixD> Pull(double pullDeg, double seconds, double bankDeg = 0.0, double rollDeg = 0.0)
+    {
+        var plane = new Plane(bankDeg);
+        for (var i = 0; i < seconds * 60.0; i++)
+            yield return plane.Fly(pullDeg, rollDeg);
+    }
+
     // A backward loop: pull at pullDeg a second for a full turn, then level out.
     public static IEnumerable<MatrixD> Loop(double pullDeg, double bankDeg = 0.0)
     {
