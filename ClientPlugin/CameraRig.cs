@@ -116,8 +116,11 @@ public sealed class CameraRig
     private Vector3D levelTarget = Vector3D.Forward;
     private float levelNose;
     // The level camera's nose target's rate (degrees a second) while it follows the hull, and whether
-    // it did last frame. When the target freezes for a loop turn it coasts to a stop from that rate
-    // (CoastNose) instead of stopping dead, which braked the view hard at the turn's first frame.
+    // it did last frame. Owner, 2026-12-13: through the turn into the loop view the target follows the
+    // nose only while it moves further from the horizon (a split-S now starts its turn with the nose
+    // 15 degrees down, and the level camera has to keep the nose in view while the turn's slow roll
+    // runs). Once the nose turns back (past straight up or down) the target coasts to a stop from its
+    // last rate (CoastNose) instead of stopping dead, which braked the view hard.
     private float levelNoseRate;
     private bool noseFollowed;
     private bool noseFollowedLast;
@@ -151,7 +154,10 @@ public sealed class CameraRig
         if (onPlanet)
             gravityUp = input.GravityUp;
         var fresh = input.Fresh || input.Take;
-        Maneuver = onPlanet && input.Chasing && CameraMath.Maneuvering(hull.Up, hull.Forward, gravityUp, !fresh && Maneuver);
+        var steady = fresh || dt <= 0f;
+        var away = steady ? 0.0 : (Math.Abs(CameraMath.PitchOf(hull.Forward, gravityUp)) - Math.Abs(CameraMath.PitchOf(lastHull.Forward, gravityUp))) / dt;
+        var roll = steady ? 0.0 : CameraMath.RollStep(lastHull, hull) / dt;
+        Maneuver = onPlanet && input.Chasing && CameraMath.Maneuvering(hull.Up, hull.Forward, gravityUp, !fresh && Maneuver, away, roll);
 
         if (fresh)
         {
@@ -320,14 +326,18 @@ public sealed class CameraRig
         progress = MathHelper.Clamp(progress + MathHelper.Clamp(speed, -most, most) * dt, 0f, 1f);
         var share = Smoothstep(progress);
 
-        // The level camera's targets stay frozen until the turn in has finished; on the way out it
-        // follows the hull again.
+        // The level camera's heading target stays frozen until the turn in has finished, and its nose
+        // target only follows the nose further from the horizon (see levelNoseRate); on the way out
+        // it follows the hull again.
         levelHeading = CameraMath.Flatten(levelHeading, gravityUp, Heading);
+        var liveNose = CameraMath.PitchOf(hull.Forward, gravityUp);
         if (!Maneuver && speed <= 0f)
         {
             levelTarget = LevelHeading(hull, gravityUp, levelHeading);
-            FollowNose(CameraMath.PitchOf(hull.Forward, gravityUp), dt);
+            FollowNose(liveNose, dt);
         }
+        else if (noseFollowedLast && liveNose * levelNose > 0f && Math.Abs(liveNose) > Math.Abs(levelNose))
+            FollowNose(liveNose, dt);
         else
             CoastNose(dt);
 

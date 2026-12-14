@@ -204,19 +204,39 @@ public static class CameraMath
     public const double ManeuverNoseDeg = 75.0;
     public const double ManeuverOverTopNoseDeg = 60.0;
     public const double ManeuverOverTopTiltDeg = 90.0;
+    // Owner, 2026-12-13: in a split-S the camera switched only once the nose was 60 degrees down, so
+    // the plane flew upside down in the level view while its nose (and the crosshair) dropped out of
+    // the picture. Upside down (tilted past 135 degrees), not rolling (under 20 degrees a second) and
+    // with the nose moving away from the horizon faster than 10 degrees a second (a split-S pull, or a
+    // dive or climb flown inverted), the camera now also switches once the nose is 15 degrees from the
+    // horizon. A barrel roll is always rolling (the slowest simulated rolls at 30 degrees a second,
+    // even with the nose drifting 40 degrees a second), and a rover resting on its roof isn't moving.
+    // A pull begun while still rolling switches once the roll slows, about 20 degrees down.
+    public const double ManeuverInvertedTiltDeg = 135.0;
+    public const double ManeuverInvertedNoseDeg = 15.0;
+    public const double ManeuverInvertedNoseRate = 10.0;
+    public const double ManeuverInvertedRollRate = 20.0;
     public const double ManeuverNoseExitDeg = 65.0;
     public const double ManeuverTiltExitDeg = 80.0;
     // How long the turn between the level camera and the ship camera for a loop takes, as a
     // smoothstep (owner, 2026-12-13: a quarter second was far too fast); see CameraRig.
     public const float ManeuverCutSeconds = 1f;
 
-    // was is the state on the last frame: it picks the entry rule (nose only) or the exit rule.
-    public static bool Maneuvering(Vector3D hullUp, Vector3D hullForward, Vector3D gravityUp, bool was)
+    // was is the state on the last frame: it picks the entry rule or the exit rule. noseAwayRate is how
+    // fast the nose moves away from the horizon, in degrees a second (negative toward it); rollRate how
+    // fast the plane rolls, in degrees a second either way.
+    public static bool Maneuvering(Vector3D hullUp, Vector3D hullForward, Vector3D gravityUp, bool was,
+        double noseAwayRate = 0.0, double rollRate = 0.0)
     {
         var nose = Math.Abs(PitchOf(hullForward, gravityUp));
         var tilt = MathHelper.ToDegrees(Math.Acos(MathHelper.Clamp(Vector3D.Dot(hullUp, gravityUp), -1.0, 1.0)));
         if (!was)
-            return nose > ManeuverNoseDeg || (nose > ManeuverOverTopNoseDeg && tilt > ManeuverOverTopTiltDeg);
+        {
+            if (nose > ManeuverNoseDeg || (nose > ManeuverOverTopNoseDeg && tilt > ManeuverOverTopTiltDeg))
+                return true;
+            return nose > ManeuverInvertedNoseDeg && tilt > ManeuverInvertedTiltDeg
+                && noseAwayRate > ManeuverInvertedNoseRate && Math.Abs(rollRate) < ManeuverInvertedRollRate;
+        }
 
         return tilt > ManeuverTiltExitDeg || nose > ManeuverNoseExitDeg;
     }
@@ -419,6 +439,17 @@ public static class CameraMath
 
         var kept = (float)Math.Exp(-PitchChaseRate * dt);
         return stepDeg * (1f - kept) / (PitchChaseRate * dt * kept);
+    }
+
+    // How far the hull rolled about its own nose from lastHull to hull, in degrees (signed).
+    public static float RollStep(MatrixD lastHull, MatrixD hull)
+    {
+        var forward = hull.Forward;
+        var from = lastHull.Up - forward * Vector3D.Dot(lastHull.Up, forward);
+        var to = hull.Up - forward * Vector3D.Dot(hull.Up, forward);
+        if (from.LengthSquared() < 1e-12 || to.LengthSquared() < 1e-12)
+            return 0f;
+        return (float)MathHelper.ToDegrees(Math.Atan2(Vector3D.Dot(Vector3D.Cross(from, to), forward), Vector3D.Dot(from, to)));
     }
 
     // How far the hull's nose turned up about its own right axis from lastHull to hull, in degrees

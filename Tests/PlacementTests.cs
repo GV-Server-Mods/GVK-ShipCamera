@@ -120,17 +120,17 @@ public class PlacementTests
     internal static readonly Peak[] Peaks =
     {
         new Peak("slow climb 20", 0f, 0.034, 0.04, 0.017, 0.01),
-        new Peak("slow climb 20", 17.5f, 0.063, 0.14, 0.025, 0.05),
-        new Peak("slow climb 20", 35f, 0.081, 0.19, 0.028, 0.06),
+        new Peak("slow climb 20", 17.5f, 0.073, 0.16, 0.025, 0.05),
+        new Peak("slow climb 20", 35f, 0.099, 0.23, 0.028, 0.06),
         new Peak("medium climb 45", 0f, 0.040, 0.06, 0.033, 0.04),
-        new Peak("medium climb 45", 17.5f, 0.067, 0.17, 0.056, 0.12),
-        new Peak("medium climb 45", 35f, 0.107, 0.27, 0.070, 0.16),
+        new Peak("medium climb 45", 17.5f, 0.068, 0.17, 0.056, 0.12),
+        new Peak("medium climb 45", 35f, 0.107, 0.27, 0.072, 0.16),
         new Peak("fast climb 90", 0f, 0.052, 0.10, 0.045, 0.06),
-        new Peak("fast climb 90", 17.5f, 0.143, 0.35, 0.072, 0.16),
-        new Peak("fast climb 90", 35f, 0.212, 0.53, 0.088, 0.20),
-        new Peak("loop 120", 0f, 0.069, 0.13, 0.030, 0.03),
-        new Peak("loop 120", 17.5f, 0.194, 0.48, 0.030, 0.03),
-        new Peak("loop 120", 35f, 0.277, 0.69, 0.029, 0.03),
+        new Peak("fast climb 90", 17.5f, 0.143, 0.35, 0.073, 0.16),
+        new Peak("fast climb 90", 35f, 0.212, 0.53, 0.090, 0.20),
+        new Peak("loop 120", 0f, 0.069, 0.15, 0.030, 0.03),
+        new Peak("loop 120", 17.5f, 0.194, 0.48, 0.029, 0.03),
+        new Peak("loop 120", 35f, 0.279, 0.70, 0.029, 0.03),
     };
 
     public static IEnumerable<object[]> AllPeaks() => Peaks.Select(p => new object[] { p });
