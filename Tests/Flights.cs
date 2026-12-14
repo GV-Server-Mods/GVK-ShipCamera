@@ -115,6 +115,21 @@ internal static class Flights
         }
     }
 
+    // A barrel roll from level: turns full rolls at rollRate with the nose pitching at pitchRate
+    // (degrees a second about the wings, negative a push) the whole time, then level flight a second.
+    public static IEnumerable<MatrixD> BarrelRoll(double rollRate, double pitchRate, double turns = 1.0)
+    {
+        var plane = new Plane(0.0);
+        var stage = 0;
+        var frames = (int)((360.0 * turns / rollRate + 1.5) * 60.0);
+        for (var i = 0; i < frames; i++)
+        {
+            if (stage == 0 && plane.Rolled >= 360.0 * turns - rollRate * rollRate / (2 * Accel))
+                stage = 1;
+            yield return plane.Fly(stage == 0 ? pitchRate : 0.0, stage == 0 ? rollRate : 0.0);
+        }
+    }
+
     // A split-S: roll inverted (rollDeg, 180 for a clean one), then pull through to level.
     public static IEnumerable<MatrixD> SplitS(double pullDeg, double rollDeg = 180.0)
     {

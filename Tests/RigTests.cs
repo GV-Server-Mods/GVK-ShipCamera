@@ -201,4 +201,20 @@ public class RigTests
         var hull = MatrixD.CreateWorld(Vector3D.Zero, CameraMath.Direction(Forward, Up, 45f), CameraMath.Direction(Forward, Up, -45f));
         Assert.True(Vector3D.Distance(CameraMath.Flatten(hull.Forward, Up, Forward), CameraRig.LevelHeading(hull, Up, Forward)) < 1e-9);
     }
+
+    // A barrel roll from level never switches to the ship's up, rolling at 30 to 360 degrees a second,
+    // once or twice round, with the nose drifting up to 40 degrees a second either way (owner,
+    // 2026-12-13: the switch yanked the camera in a barrel roll).
+    public static IEnumerable<object[]> BarrelRolls() =>
+        from roll in new[] { 30.0, 60.0, 90.0, 180.0, 360.0 }
+        from pitch in new[] { -40.0, -20.0, 0.0, 20.0, 40.0 }
+        select new object[] { roll, pitch };
+
+    [Theory]
+    [MemberData(nameof(BarrelRolls))]
+    public void BarrelRollKeepsTheLevelView(double rollRate, double pitchRate)
+    {
+        Assert.Empty(Fly(Flights.BarrelRoll(rollRate, pitchRate)).Entries);
+        Assert.Empty(Fly(Flights.BarrelRoll(rollRate, pitchRate, 2.0)).Entries);
+    }
 }
