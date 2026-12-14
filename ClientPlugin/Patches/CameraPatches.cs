@@ -15,7 +15,7 @@ using VRageMath;
 namespace ClientPlugin.Patches;
 
 // The HUD's artificial horizon takes the cockpit's orientation from its WorldMatrix; while this camera
-// drives, ShipCamera.HorizonMatrix hands it a replacement. If a game update renames the method, the patch
+// drives, ShipCamera.HorizonMatrix hands it a replacement, and the ship-up marker draws after it. If a game update renames the method, the patch
 // is skipped and the plugin still loads.
 [HarmonyPatch]
 [SuppressMessage("ReSharper", "UnusedType.Global")]
@@ -46,6 +46,10 @@ public static class HorizonPatch
             yield return instruction;
         }
     }
+
+    // The ship-up marker draws with the HUD's horizon, so it shows and hides with the HUD.
+    [HarmonyPostfix]
+    public static void Postfix() => ShipCamera.DrawShipUpIndicator();
 }
 
 [HarmonyPatch(typeof(MyThirdPersonSpectator))]
@@ -116,7 +120,9 @@ public static class MyCockpitPatch
 public static class MyShipControllerPatch
 {
     // Mouse on camera: the mouse part of the rotation goes to the camera, never to the gyros.
-    // Free look on Alt: the mouse part steers relative to the camera, not the hull.
+    // Free look on Alt: the mouse part steers relative to the camera, not the hull, as the
+    // Camera-relative steering setting says (MouseModes.SteersRelativeToCamera; the gyro scan runs
+    // only for "on unless gyro override").
     // Keys and gamepad still rotate the ship in its own axes.
     // A cockpit that is not flying the grid (passenger seat, non-main cockpit) stores the input in a
     // sync value whose change event calls MoveAndRotate again (MyShipController.ClientStateOnValueChanged).
@@ -145,12 +151,22 @@ public static class MyShipControllerPatch
             rotationIndicator -= mouse;
             ShipCamera.AddLook(mouse);
         }
-        else if (Config.Current.CameraRelativeSteering && mouse != Vector2.Zero && ShipCamera.IsFlying(__instance))
+        else if ((mouse != Vector2.Zero || ShipCamera.BankHoldPending) && Config.Current.Steering is var steering && steering != CameraSteering.Off
+                 && MouseModes.SteersRelativeToCamera(ShipCamera.IsFlying(__instance), steering,
+                     steering == CameraSteering.OnUnlessGyroOverride && ShipCamera.GyrosOverridden(__instance)))
         {
-            ShipCamera.SteerFromCamera(mouse, out var rotation, out var roll);
+            // The bank hold keeps running a moment after the mouse stops, while the ship settles.
+            var keysUsed = rollIndicator != 0f || rotationIndicator != mouse;
+            var rotation = Vector2.Zero;
+            var roll = 0f;
+            if (mouse != Vector2.Zero)
+                ShipCamera.SteerFromCamera(mouse, out rotation, out roll);
+            ShipCamera.HoldBank(mouse != Vector2.Zero, keysUsed, ref rotation, ref roll);
             rotationIndicator += rotation - mouse;
             rollIndicator += roll;
         }
+        else
+            ShipCamera.ForgetBank();
     }
 
     [HarmonyFinalizer]

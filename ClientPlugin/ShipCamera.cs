@@ -4,6 +4,7 @@ using ClientPlugin.Settings;
 using HarmonyLib;
 using Havok;
 using Sandbox.Engine.Physics;
+using Sandbox.Engine.Platform.VideoMode;
 using Sandbox.Engine.Utils;
 using Sandbox.Game.Entities;
 using Sandbox.Game.Entities.Character;
@@ -11,10 +12,13 @@ using Sandbox.Game.Entities.Debris;
 using Sandbox.Game.GameSystems;
 using Sandbox.Game.Gui;
 using Sandbox.Game.World;
+using Sandbox.Graphics;
 using Sandbox.Graphics.GUI;
 using Sandbox.ModAPI;
 using VRage.Game.Entity;
+using VRage.Game.Localization;
 using VRage.Input;
+using VRage.Utils;
 using VRageMath;
 
 namespace ClientPlugin;
@@ -32,7 +36,6 @@ internal static class ShipCamera
     private const float IndicatorToDegrees = 0.13f;
 
     private const float StartZoom = 3f;
-    private const float ChaseRate = 6f;
     private const float CameraRadius = 0.4f;
     private const float MinDistance = 4f;
     private const float MaxDistance = 200f;
@@ -42,8 +45,6 @@ internal static class ShipCamera
     private const float SpaceGravity = 0.05f;
     private const float PlanetGravity = 0.25f;
     private const float CutHoldSeconds = 0.5f;
-    // Owner, 2026-12-07: the instant cut yanked the camera; the new up eases in over this long.
-    private const float CutSeconds = 1f;
     private const int GroupRefreshTicks = 60;
 
     // Private fields of MyThirdPersonSpectator. Kept in their own class: if a game update renames one,
@@ -68,17 +69,16 @@ internal static class ShipCamera
     private static MyCubeGrid grid;
     private static int lastFrame;
     private static int nextGroupRefresh;
+    // The aim (CameraRig); heading, up and pitch are its view this frame.
+    private static readonly CameraRig rig = new CameraRig();
     private static Vector3D heading;
     private static Vector3D up;
     private static float pitch;
     private static double ownRadius;
+    // The measured shape, smoothed (CameraMath.SmoothShape) so wheel chatter doesn't shake the camera.
+    private static CameraMath.Smoothed shapeSize, shapeHeight, shapeHalfLength, shapeHalfWidth;
     private static bool underground;
     private static CameraMath.UpLatch upLatch;
-    private static Vector3D cutAxis;
-    private static double cutAngle;
-    private static float cutElapsed = CutSeconds;
-    private static float yawOffset;
-    private static float pitchOffset;
     private static float zoom = StartZoom;
     private static Vector3D lagged;
     private static Vector2 pendingLook;
@@ -87,12 +87,15 @@ internal static class ShipCamera
 
     private static Config Config => Config.Current;
 
-    // True while this camera drives the view for the given controller.
+    // True while this camera drives the view for the given controller. Every patch checks it, so in
+    // vanilla mode, first person and spectator (the camera controller is then the spectator, not the
+    // cockpit) the plugin changes nothing.
     public static bool IsDriving(MyShipController controller) =>
         cockpit != null
         && controller == cockpit
         && MySession.Static?.CameraController == cockpit
-        && !cockpit.IsInFirstPersonView;
+        && !cockpit.IsInFirstPersonView
+        && Mode != MouseMode.Vanilla;
 
     public static void AddLook(Vector2 rotationIndicator) => pendingLook += rotationIndicator;
 
@@ -100,10 +103,84 @@ internal static class ShipCamera
     public static bool IsFlying(MyShipController controller) =>
         controller.CubeGrid?.GridSystems?.ControlSystem?.GetShipController()?.ControllableEntity == controller;
 
-    // Owner, 2026-12-06: a seat that isn't flying the grid (passenger seat, a second cockpit) always
-    // uses mouse on camera, since its mouse can't fly the ship; the saved mode is kept for the pilot.
+    // True while a working gyro on the controller's grid has override on: a script or mod is steering
+    // through the gyros (flight assists do) and reads the cockpit's input in the hull's own axes
+    // (owner, 2026-12-13: compatibility with flight-assist scripts). Runs on every steering update:
+    // the HashSet's struct enumerator allocates nothing. Override is synced to clients (MyGyro).
+    public static bool GyrosOverridden(MyShipController controller)
+    {
+        var gyros = controller.CubeGrid?.GridSystems?.GyroSystem?.Gyros;
+        if (gyros == null)
+            return false;
+
+        foreach (var gyro in gyros)
+        {
+            if (gyro.GyroOverride && gyro.IsWorking)
+                return true;
+        }
+
+        return false;
+    }
+
+    // Bank hold for camera-relative steering (CameraMath.BankHoldTurn): the bank when the mouse turn
+    // began, and when the mouse last steered.
+    private static double? bankStart;
+    private static int lastSteerFrame;
+
+    public static bool BankHoldPending => bankStart.HasValue;
+
+    public static void ForgetBank() => bankStart = null;
+
+    // Adds the bank hold to this frame's steering input. steering is true while the mouse steers;
+    // keysUsed is true while Q/E or key or gamepad steering is in. Only while the camera holds
+    // gravity's up and isn't turning between ups: in a loop or in space the camera's up is the ship's.
+    public static void HoldBank(bool steering, bool keysUsed, ref Vector2 rotation, ref float roll)
+    {
+        var frame = MySession.Static.GameplayFrameCounter;
+        if (steering)
+            lastSteerFrame = frame;
+
+        var seconds = (frame - lastSteerFrame) * Dt;
+        var physics = cockpit.CubeGrid.Physics;
+        if (!CameraMath.BankHoldActive(keysUsed, steering || bankStart.HasValue, seconds)
+            || !rig.Level || physics == null)
+        {
+            bankStart = null;
+            return;
+        }
+
+        var hull = cockpit.WorldMatrix;
+        var bank = CameraMath.Bank(hull.Right, up);
+        if (bankStart == null)
+            bankStart = bank;
+
+        var turn = CameraMath.BankHoldTurn(hull.Right, up, physics.AngularVelocity, bank - bankStart.Value, FullAcceleration(cockpit.CubeGrid));
+        CameraMath.AddTurn(turn, hull.Right, hull.Up, hull.Backward, !steering, ref rotation, ref roll);
+    }
+
+    // The angular acceleration the gyros give at full input, as MyGridGyroSystem.UpdateGyros works it
+    // out (gyros under override don't count, as there).
+    private static double FullAcceleration(MyCubeGrid grid)
+    {
+        var gyros = grid.GridSystems?.GyroSystem?.Gyros;
+        if (gyros == null)
+            return 0.0;
+
+        var force = 0.0;
+        foreach (var gyro in gyros)
+        {
+            if (gyro.IsWorking && !gyro.GyroOverride)
+                force += gyro.MaxGyroForce;
+        }
+
+        var inertia = MyGridPhysicalGroupData.GetGroupSharedProperties(grid).InertiaTensor;
+        return CameraMath.FullAcceleration(force, Math.Max(Math.Max(inertia.M11, inertia.M22), inertia.M33));
+    }
+
+    // Owner, 2026-12-06: a seat that isn't flying the grid (passenger seat, a second cockpit) uses
+    // mouse on camera, since its mouse can't fly the ship; the saved mode is kept for the pilot.
     public static MouseMode Mode =>
-        cockpit != null && !IsFlying(cockpit) ? MouseMode.MouseOnCamera : Config.Mode;
+        cockpit != null ? MouseModes.Effective(Config.Mode, IsFlying(cockpit)) : Config.Mode;
 
     public static void AddZoom(int wheelDelta) => zoom = CameraMath.Zoom(zoom, wheelDelta, Config.ZoomMin, Config.ZoomMax);
 
@@ -118,43 +195,36 @@ internal static class ShipCamera
             return false;
         }
 
-        var lastUp = up;
+        // The key is read here, before the vanilla check, so it can also switch out of vanilla.
+        HandleSwitchKey(controlled);
+        if (Config.Mode == MouseMode.Vanilla)
+        {
+            if (cockpit != null)
+                Release(spectator);
+            return false;
+        }
+
         var frame = MySession.Static.GameplayFrameCounter;
-        var snap = controlled != cockpit || frame - lastFrame > 1;
-        up = UpFor(controlled, gravity, snap, out var cut);
-        if (cut)
-        {
-            CameraMath.CutArc(lastUp, up, CameraMath.Direction(heading, lastUp, pitch), out cutAxis, out cutAngle);
-            cutElapsed = 0f;
-        }
-        else if (snap)
-            cutElapsed = CutSeconds;
-
-        var easing = cutElapsed < CutSeconds;
-        if (easing)
-        {
-            cutElapsed += Dt;
-            up = CameraMath.EaseUp(up, cutAxis, cutAngle, cutElapsed / CutSeconds);
-        }
-
-        if (controlled != cockpit)
-            Take(controlled, up);
-        else if (easing)
-            KeepLook(lastUp, up);
-        else if (!snap)
-            heading = CameraMath.CarryWithUp(heading, lastUp, up);
+        var take = controlled != cockpit;
+        var snap = take || frame - lastFrame > 1;
+        rig.Step(Input(controlled, gravity, snap, take), Dt);
+        pendingLook = Vector2.Zero;
+        if (take)
+            Take(controlled);
         lastFrame = frame;
+        heading = rig.Heading;
+        up = rig.Up;
+        pitch = rig.Pitch;
 
-        // A split or merge moves the cockpit to another grid.
-        if (grid != controlled.CubeGrid)
+        // A split or merge moves the cockpit to another grid, and its shape starts afresh.
+        var regroup = grid != controlled.CubeGrid;
+        if (regroup)
         {
             grid = controlled.CubeGrid;
             nextGroupRefresh = 0;
         }
 
-        HandleSwitchKey();
-        Aim(up);
-        Place(spectator, up, snap);
+        Place(spectator, up, snap, snap || regroup);
         return true;
     }
 
@@ -173,19 +243,45 @@ internal static class ShipCamera
         return controlled;
     }
 
-    // Gravity's up on planets, the cockpit's up in space, with a hard cut between (CameraMath.UpLatch).
-    // cut is true on the frame the camera switches.
-    private static Vector3D UpFor(MyCockpit controlled, Vector3 gravity, bool fresh, out bool cut)
+    // This frame's input for the rig. Gravity's up on planets, the cockpit's up in space, with a hard
+    // cut between (CameraMath.UpLatch); on planets in free look on Alt, also the cockpit's up through
+    // a loop (CameraRig). Mouse on camera keeps gravity's up, since its heading never follows the hull.
+    private static CameraRig.Input Input(MyCockpit controlled, Vector3 gravity, bool fresh, bool take)
     {
         var strength = gravity.Length();
         var gravityG = strength / MyGravityProviderSystem.G;
-        cut = false;
         if (fresh)
             upLatch = CameraMath.FreshLatch(gravityG, SpaceGravity, PlanetGravity);
         else
-            cut = CameraMath.UpdateLatch(ref upLatch, gravityG, SpaceGravity, PlanetGravity, Dt, CutHoldSeconds);
+            CameraMath.UpdateLatch(ref upLatch, gravityG, SpaceGravity, PlanetGravity, Dt, CutHoldSeconds);
 
-        return upLatch.Gravity && strength > 1e-4f ? -gravity / strength : controlled.WorldMatrix.Up;
+        var hull = controlled.WorldMatrix;
+        var onPlanet = upLatch.Gravity && strength > 1e-4f;
+        var mode = MouseModes.Effective(Config.Mode, IsFlying(controlled));
+        var degrees = MyInput.Static.GetMouseSensitivity() * IndicatorToDegrees;
+        return new CameraRig.Input
+        {
+            Hull = hull,
+            OnPlanet = onPlanet,
+            GravityUp = onPlanet ? (Vector3D)(-gravity / strength) : hull.Up,
+            Chasing = mode == MouseMode.FreeLookOnAlt,
+            FreeLook = mode == MouseMode.MouseOnCamera || MyInput.Static.IsLookAround(),
+            Look = new Vector2(-pendingLook.X * degrees, -pendingLook.Y * degrees),
+            Settings = new CameraRig.Settings
+            {
+                PitchMin = Config.PitchMin,
+                PitchMax = Config.PitchMax,
+                ChasePitch = Config.ChasePitch,
+                ReturnToCenter = Config.ReturnToCenter,
+                Framing = Config.LookUpFraming,
+                FramingBlend = Config.LookUpBlend,
+                LevelOnly = !Config.InvertedView,
+                NoseUpDeg = Config.InvertedNoseUp,
+                NoseDownDeg = Config.InvertedNoseDown,
+            },
+            Fresh = fresh,
+            Take = take,
+        };
     }
 
     // The HUD's artificial horizon reads the cockpit's orientation: its tilt from Right and Up, its
@@ -203,6 +299,38 @@ internal static class ShipCamera
         return CameraMath.HorizonMatrix(MySector.MainCamera.WorldMatrix, cockpit.WorldMatrix.Forward);
     }
 
+    // The ship-up marker: a short label under the HUD's altitude readout, below the crosshair, while
+    // the camera rides the ship's up for a loop (CameraMath.ShipUpIndicatorAlpha). Space, where the
+    // camera always uses the ship's up, never shows it.
+    private static readonly Color ShipUpColor = new Color(255, 176, 0);
+    // Vanilla's HUD text scale (MyGuiScreenHudSpace), and the label's drop below the crosshair: the
+    // altitude readout sits 0.03 below it.
+    private const float ShipUpTextScale = 0.8f;
+    private const float ShipUpLabelDrop = 0.06f;
+
+    public static void DrawShipUpIndicator()
+    {
+        if (!(MySession.Static?.ControlledEntity is MyCockpit controlled) || controlled != cockpit || !IsDriving(cockpit))
+            return;
+
+        var alpha = rig.ShipShare;
+        var crosshair = MyHud.Crosshair;
+        if (alpha <= 0.01f || crosshair == null)
+            return;
+
+        // Placed as DrawArtificialHorizonAndAltitude places the altitude readout.
+        var full = MyGuiManager.GetFullscreenRectangle();
+        var safe = MyGuiManager.GetSafeFullscreenRectangle();
+        var hud = MyGuiManager.GetHudSize();
+        var position = new Vector2(crosshair.Position.X * (full.Width / safe.Width) / hud.X,
+            crosshair.Position.Y * (full.Height / safe.Height) / hud.Y + ShipUpLabelDrop);
+        if (MyVideoSettingsManager.IsTripleHead())
+            position.X--;
+
+        MyGuiManager.DrawString("White", CameraMath.ShipUpLabel, position, ShipUpTextScale * MyLanguage.Instance.LanguageTextScale,
+            ShipUpColor * alpha, MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_CENTER, useFullClientArea: true);
+    }
+
     // Drops every grid reference, so a closed world's grids aren't kept alive after it unloads.
     public static void Reset()
     {
@@ -212,17 +340,11 @@ internal static class ShipCamera
         attachedGrids.Clear();
     }
 
-    private static void Take(MyCockpit controlled, Vector3D up)
+    private static void Take(MyCockpit controlled)
     {
         cockpit = controlled;
         grid = controlled.CubeGrid;
         nextGroupRefresh = 0;
-        var hull = controlled.WorldMatrix;
-        heading = CameraMath.Flatten(hull.Forward, up, -hull.Up);
-        pitch = CameraMath.ClampPitch(CameraMath.PitchOf(hull.Forward, up) + Config.ChasePitch, Config.PitchMin, Config.PitchMax);
-        yawOffset = 0f;
-        pitchOffset = 0f;
-        pendingLook = Vector2.Zero;
         zoom = MathHelper.Clamp(zoom, Config.ZoomMin, Config.ZoomMax);
     }
 
@@ -243,90 +365,47 @@ internal static class ShipCamera
         attachedGrids.Clear();
     }
 
-    private static void HandleSwitchKey()
+    // Cycles free look on Alt, mouse on camera, vanilla (MouseModes.Next).
+    private static void HandleSwitchKey(MyCockpit controlled)
     {
         if (!Config.SwitchKey.HasPressed(MyInput.Static) || !(MyScreenManager.GetScreenWithFocus() is MyGuiScreenGamePlay))
             return;
 
-        if (!IsFlying(cockpit))
-        {
-            MyAPIGateway.Utilities.ShowNotification("Rover Camera: passenger seat, mouse on camera", 1500);
-            return;
-        }
-
-        Config.Mode = Config.Mode == MouseMode.FreeLookOnAlt ? MouseMode.MouseOnCamera : MouseMode.FreeLookOnAlt;
-        yawOffset = 0f;
-        pitchOffset = 0f;
+        var flying = IsFlying(controlled);
+        Config.Mode = MouseModes.Next(Config.Mode, flying);
+        rig.YawOffset = 0f;
+        rig.PitchOffset = 0f;
         ConfigStorage.Save(Config);
-        MyAPIGateway.Utilities.ShowNotification(Config.Mode == MouseMode.MouseOnCamera ? "Rover Camera: mouse on camera" : "Rover Camera: free look on Alt", 1500);
+        var label = MouseModes.Label(MouseModes.Effective(Config.Mode, flying));
+        MyAPIGateway.Utilities.ShowNotification(flying ? "Rover Camera: " + label : "Rover Camera: passenger seat, " + label, 1500);
     }
 
-    // While the cut eases in, the camera keeps looking the same way, so only the horizon turns.
-    private static void KeepLook(Vector3D fromUp, Vector3D toUp)
-    {
-        var look = CameraMath.Direction(heading, fromUp, pitch);
-        heading = CameraMath.Flatten(look, toUp, heading);
-        pitch = CameraMath.PitchOf(look, toUp);
-    }
-
-    private static void Aim(Vector3D up)
-    {
-        heading = CameraMath.Flatten(heading, up, heading);
-        var hull = cockpit.WorldMatrix;
-        var hullHeading = CameraMath.Flatten(hull.Forward, up, heading);
-        var chasePitch = CameraMath.PitchOf(hull.Forward, up) + Config.ChasePitch;
-        var freeLook = Mode == MouseMode.MouseOnCamera || MyInput.Static.IsLookAround();
-        if (freeLook)
-        {
-            var degrees = MyInput.Static.GetMouseSensitivity() * IndicatorToDegrees;
-            pitch -= pendingLook.X * degrees;
-            heading = CameraMath.Yaw(heading, up, -pendingLook.Y * degrees);
-        }
-        else
-        {
-            // Free look on Alt with Alt released: chase the hull, or the angle left from free look.
-            if (Config.ReturnToCenter)
-            {
-                yawOffset = 0f;
-                pitchOffset = 0f;
-            }
-
-            var follow = CameraMath.Follow(Dt, 1f / ChaseRate);
-            var target = CameraMath.Yaw(hullHeading, up, yawOffset);
-            heading = CameraMath.Flatten(Vector3D.Lerp(heading, target, follow), up, heading);
-            pitch += (chasePitch + pitchOffset - pitch) * follow;
-        }
-
-        pitch = CameraMath.ClampPitch(pitch, Config.PitchMin, Config.PitchMax);
-        pendingLook = Vector2.Zero;
-
-        // The angle from the chase view, kept when Alt is released and return to center is off.
-        if (freeLook)
-        {
-            yawOffset = CameraMath.YawBetween(hullHeading, heading, up);
-            pitchOffset = pitch - chasePitch;
-        }
-    }
-
-    private static void Place(MyThirdPersonSpectator spectator, Vector3D up, bool snap)
+    private static void Place(MyThirdPersonSpectator spectator, Vector3D up, bool snap, bool newShape)
     {
         var hull = cockpit.WorldMatrix;
         var lengthAxis = CameraMath.Flatten(hull.Forward, up, -hull.Up);
         var widthAxis = Vector3D.Cross(lengthAxis, up);
         Measure(hull, out var centerOfMass, out var height, out var size, out var halfLength, out var halfWidth);
-        var top = Vector3D.Dot(centerOfMass, up) + height;
+        // Numbers in the vehicle's own axes: smoothing them adds no lag to following it.
+        height = CameraMath.SmoothShape(ref shapeHeight, height, Dt, newShape);
+        size = CameraMath.SmoothShape(ref shapeSize, size, Dt, newShape);
+        halfLength = CameraMath.SmoothShape(ref shapeHalfLength, halfLength, Dt, newShape);
+        halfWidth = CameraMath.SmoothShape(ref shapeHalfWidth, halfWidth, Dt, newShape);
+        // Raised along the rig's pivot up, which eases between ups apart from the view (CameraRig.PlaceEaseSeconds).
+        var pivotUp = rig.PivotUp;
+        var top = Vector3D.Dot(centerOfMass, pivotUp) + height;
         // Ellipse orbit shaped by the grid, scaled so its long end matches the circle (shape 0%):
         // only the sides of a long ship come in.
         var scale = size / Math.Max(Math.Max(halfLength, halfWidth), 0.5);
         size = CameraMath.EllipseRadius(heading, lengthAxis, widthAxis, halfLength * scale, halfWidth * scale, Config.EllipseShape / 100f);
         // The pivot sits above the hull; a cast from the cockpit head (vanilla's cast origin) keeps it
         // under any ceiling, so the arm never starts on the far side of a roof.
-        var pivot = Collide(cockpit.GetHeadMatrix(true).Translation, CameraMath.Pivot(centerOfMass, up, top, Config.PivotLevel / 100f));
+        var pivot = Collide(cockpit.GetHeadMatrix(true).Translation, CameraMath.Pivot(centerOfMass, pivotUp, top, Config.PivotLevel / 100f));
         underground = IsUnderground(pivot);
         var distance = MathHelper.Clamp(size * zoom, MinDistance, MaxDistance);
         var look = CameraMath.Direction(heading, up, pitch);
         var floorPitch = FloorPitch(pivot, distance);
-        var orbit = CameraMath.Direction(heading, up, CameraMath.OrbitPitch(CameraMath.FramedPitch(pitch, Config.LookUpFraming, Config.LookUpBlend), floorPitch, Config.LookUpBlend));
+        var orbit = CameraMath.Direction(heading, up, CameraMath.OrbitPitch(rig.ArmPitch, floorPitch, Config.LookUpBlend));
         var desired = pivot - orbit * distance;
 
         // The lag runs in the grid's moving frame, so the camera never trails a fast ship.
@@ -528,11 +607,15 @@ internal static class ShipCamera
     }
 
     // Mouse steering for free look on Alt, turned into the cockpit's axes so the mouse turns the
-    // ship as the camera sees it, even upside down.
+    // ship as the camera sees it, even upside down. Pitch is about the hull's level right, not the
+    // lagging camera's, so a pull-up in a hard turn doesn't roll the ship. It uses the camera's up,
+    // so in a loop its axes turn to the cockpit's with the same ease as the view, and pulling back
+    // keeps pulling the nose up over the top.
     public static void SteerFromCamera(Vector2 mouse, out Vector2 rotation, out float roll)
     {
         var hull = cockpit.WorldMatrix;
-        CameraMath.CameraRelativeSteer(mouse, Vector3D.Cross(heading, up), up, hull.Right, hull.Up, hull.Backward, out rotation, out roll);
+        var right = CameraMath.SteeringRight(rig.SteeringHeading(hull), up, heading);
+        CameraMath.CameraRelativeSteer(mouse, right, up, hull.Right, hull.Up, hull.Backward, out rotation, out roll);
     }
 
     private static Vector3D AboveGround(Vector3D position)

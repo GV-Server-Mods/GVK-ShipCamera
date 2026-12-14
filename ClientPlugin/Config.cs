@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Xml.Serialization;
 using ClientPlugin.Settings;
 using ClientPlugin.Settings.Elements;
 using ClientPlugin.Settings.Tools;
@@ -8,12 +9,6 @@ using VRage.Input;
 using VRageMath;
 
 namespace ClientPlugin;
-
-public enum MouseMode
-{
-    FreeLookOnAlt,
-    MouseOnCamera,
-}
 
 public class Config : INotifyPropertyChanged
 {
@@ -24,6 +19,9 @@ public class Config : INotifyPropertyChanged
     private bool enabled = true;
     private MouseMode mode = MouseMode.FreeLookOnAlt;
     private bool cameraRelativeSteering = true;
+    // Owner, 2026-12-13: flight-assist compatibility (Steering). A config saved before this value
+    // existed has none, and XmlSerializer keeps this default: on, so it loads as "on unless gyro override".
+    private bool stepAsideForGyroOverride = true;
     private bool returnToCenter = true;
     private bool attachedSizeLimit = true;
 
@@ -43,6 +41,10 @@ public class Config : INotifyPropertyChanged
     private float zoomMin = 1.5f;
     private float zoomMax = 8f;
     private float chasePitch = -15f;
+    // Owner, 2026-12-13: the loop view can be turned off, and its nose angles set per side.
+    private bool invertedView = true;
+    private float invertedNoseUp = (float)CameraMath.ManeuverNoseUpDeg;
+    private float invertedNoseDown = (float)CameraMath.ManeuverNoseDownDeg;
 
     #endregion
 
@@ -58,18 +60,41 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref enabled, value);
     }
 
-    [Dropdown(label: "Mouse mode", description: "Free look on Alt: the mouse flies the ship;\nhold Alt to look around.\nMouse on camera: the mouse only moves the camera,\nand keys or a gamepad fly the ship.\nPassenger seats always use mouse on camera")]
+    [Dropdown(label: "Mouse mode", description: "Free look on Alt: the mouse flies the ship;\nhold Alt to look around.\nMouse on camera: the mouse only moves the camera,\nand keys or a gamepad fly the ship.\nVanilla: the game's own camera and controls;\nthe plugin changes nothing.\nPassenger seats use mouse on camera, or vanilla")]
     public MouseMode Mode
     {
         get => mode;
         set => SetField(ref mode, value);
     }
 
-    [Checkbox(label: "Camera-relative steering", description: "Free look on Alt.\nOn: the mouse turns the ship the way the camera sees it,\nso mouse up still raises the nose on screen\nwhen you fly upside down.\nOff: the mouse turns the ship in its own axes, as in vanilla")]
+    // One dropdown over the two saved values below (MouseModes.SteeringFrom); not saved itself.
+    [XmlIgnore]
+    [Dropdown(label: "Camera-relative steering", description: "Free look on Alt.\nCamera-relative: the mouse turns the ship the way the camera\nsees it, so mouse up still raises the nose on screen\nwhen you fly upside down.\nOff: the mouse turns the ship in its own axes, as in vanilla.\nAlways on: camera-relative all the time.\nOn unless gyro override (default): camera-relative, but while\nany gyro on the ship has Override on, the mouse works\nas in vanilla, so the plugin doesn't fight scripts or mods\nthat fly the ship through Override (flight assists, for\nexample). Camera-relative returns when Override is off")]
+    public CameraSteering Steering
+    {
+        get => MouseModes.SteeringFrom(cameraRelativeSteering, stepAsideForGyroOverride);
+        set
+        {
+            bool cameraRelative = cameraRelativeSteering, stepAside = stepAsideForGyroOverride;
+            MouseModes.SavedValues(value, ref cameraRelative, ref stepAside);
+            CameraRelativeSteering = cameraRelative;
+            StepAsideForGyroOverride = stepAside;
+            OnPropertyChanged(nameof(Steering));
+        }
+    }
+
+    // Saved values behind Steering, kept under their old names: older configs load unchanged, and
+    // the PluginHub build (which reads only this one) still reads a config this build saved.
     public bool CameraRelativeSteering
     {
         get => cameraRelativeSteering;
         set => SetField(ref cameraRelativeSteering, value);
+    }
+
+    public bool StepAsideForGyroOverride
+    {
+        get => stepAsideForGyroOverride;
+        set => SetField(ref stepAsideForGyroOverride, value);
     }
 
     [Checkbox(description: "Free look on Alt.\nOn: releasing Alt swings the camera back behind the ship.\nOff: the camera keeps the angle you left it at\nand turns with the ship")]
@@ -86,7 +111,7 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref attachedSizeLimit, value);
     }
 
-    [Keybind(label: "Mouse mode key", description: "Switches the mouse mode while you sit in a cockpit")]
+    [Keybind(label: "Mouse mode key", description: "Cycles the mouse mode while you sit in a cockpit in third person:\nfree look on Alt, mouse on camera, vanilla")]
     public Binding SwitchKey
     {
         get => switchKey;
@@ -170,6 +195,36 @@ public class Config : INotifyPropertyChanged
         get => chasePitch;
         set => SetField(ref chasePitch, value);
     }
+
+    [Separator("Inverted view")]
+    [Checkbox(label: "Inverted view", description: "Free look on Alt, on planets.\nOn: in a loop or a split-S the camera turns to your vehicle's up\nand follows it over the top; INVERTED VIEW shows meanwhile.\nOff: the camera always keeps gravity's up,\nso it swings round at the top of a loop\nand at the bottom of a split-S.\nTurned off during a loop, it takes effect once the loop ends")]
+    public bool InvertedView
+    {
+        get => invertedView;
+        set => SetField(ref invertedView, value);
+    }
+
+    [Slider(InvertedAngleMin, InvertedNoseUpMax, 1f, label: "Inverted view: nose-up angle", description: "How steeply the nose must climb before the camera\nturns to your vehicle's up: 15° less (but at least 57°)\nonce the plane is past upside down, and back 10° below.\nLower switches earlier in a climb;\nhigher keeps the level camera longer.\nIt stops at 57°: a wide barrel roll lifts the nose to 54°", unit: "°")]
+    public float InvertedNoseUp
+    {
+        get => invertedNoseUp;
+        set => SetField(ref invertedNoseUp, value);
+    }
+
+    [Slider(InvertedAngleMin, InvertedNoseDownMax, 1f, label: "Inverted view: nose-down angle", description: "How steeply the nose must dive before the camera\nturns to your vehicle's up: 15° less (but at least 57°)\nonce the plane is past upside down, and back 10° above.\nLower switches earlier in a dive or a split-S;\nhigher keeps the level camera longer.\nIt stops at 57°: a wide barrel roll drops the nose to 54°.\nIt stops at 82°: a dive that never reaches the angle\nflips the level camera at the bottom", unit: "°")]
+    public float InvertedNoseDown
+    {
+        get => invertedNoseDown;
+        set => SetField(ref invertedNoseDown, value);
+    }
+
+    // The nose angles' slider range, CameraRig keeps them in it too (CameraMath.NoseAngle). Below
+    // InvertedAngleMin a wide barrel roll would switch views (its nose reaches 53.5 degrees); above
+    // InvertedNoseDownMax an 85 degree dive never switches, and the level camera flips through its
+    // bottom (one-frame change 28.6, over the limit of 25).
+    public const float InvertedAngleMin = (float)CameraMath.ManeuverOverTopMinDeg;
+    public const float InvertedNoseUpMax = (float)CameraMath.ManeuverNoseUpMaxDeg;
+    public const float InvertedNoseDownMax = (float)CameraMath.ManeuverNoseDownMaxDeg;
 
     // Keeps every slider value inside its slider's range, so a hand-edited config file can't push the
     // camera beyond what the dialog allows (for example the pivot far above the grid).

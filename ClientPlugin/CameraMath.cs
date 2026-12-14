@@ -12,6 +12,61 @@ public static class CameraMath
     public static float ClampPitch(float pitchDeg, float minDeg, float maxDeg) =>
         MathHelper.Clamp(pitchDeg, minDeg, maxDeg);
 
+    // Owner, 2026-12-13: the look limits stopped the view dead (a dive past the look down limit
+    // halted a 115 degrees a second swing in one frame). The view now slows into each limit over its
+    // last LookLimitBand degrees, and never passes it.
+    public const float LookLimitBand = 12f;
+
+    // The band, narrowed when the limits are closer together than two bands.
+    private static float LimitBand(float minDeg, float maxDeg) =>
+        Math.Max(0f, Math.Min(LookLimitBand, (maxDeg - minDeg) * 0.5f));
+
+    // A chase target eased into the limits: unchanged further in than the band, then bent smoothly
+    // (same slope at the band's edge) so it nears the limit without reaching it, however far past it
+    // the target goes.
+    public static float SoftLimit(float targetDeg, float minDeg, float maxDeg)
+    {
+        var band = LimitBand(minDeg, maxDeg);
+        if (band < 1e-3f)
+            return MathHelper.Clamp(targetDeg, minDeg, maxDeg);
+
+        var top = maxDeg - band;
+        var bottom = minDeg + band;
+        if (targetDeg > top)
+            return top + band * (1f - (float)Math.Exp(-(targetDeg - top) / band));
+        if (targetDeg < bottom)
+            return bottom - band * (1f - (float)Math.Exp((targetDeg - bottom) / band));
+        return targetDeg;
+    }
+
+    // A free-look pitch step: full speed further in than the band; inside it, a step toward the limit
+    // shrinks with the room left, so the view slows to a stop at the limit. A step away is never slowed.
+    public static float SoftLook(float pitchDeg, float stepDeg, float minDeg, float maxDeg)
+    {
+        var band = LimitBand(minDeg, maxDeg);
+        if (stepDeg > 0f)
+        {
+            var room = maxDeg - pitchDeg;
+            if (room <= 0f)
+                return pitchDeg;
+            if (room < band)
+                stepDeg *= room / band;
+            return Math.Min(pitchDeg + stepDeg, maxDeg);
+        }
+
+        if (stepDeg < 0f)
+        {
+            var room = pitchDeg - minDeg;
+            if (room <= 0f)
+                return pitchDeg;
+            if (room < band)
+                stepDeg *= room / band;
+            return Math.Max(pitchDeg + stepDeg, minDeg);
+        }
+
+        return pitchDeg;
+    }
+
     // Pitch of the orbit arm for a view pitch. The camera orbits the pivot until the arm reaches the
     // floor pitch (the camera at the ground floor), then holds there while only the view keeps
     // tilting. The blend eases the arm into that stop over blend degrees either side of it. The arm
@@ -52,12 +107,27 @@ public static class CameraMath
     // camera's level right, whatever the hull's roll. The result is in the cockpit's own axes.
     // MyShipController.MoveAndRotate torques the gyros by -rotation / 20 about Right and Up and
     // -roll * 0.2 about Backward, hence roll = backward component / 4.
+    // It caps pitch and yaw together at full torque (rotation / 20 kept inside a circle of 1), and
+    // the gyros cap roll on its own (MyGridGyroSystem clamps each axis to 1). On a hard flick with
+    // the nose pitched, one cap hit first and the ship turned about a tilted axis, so the roll fell
+    // behind the yaw and the bank drifted (owner, 2026-12-13). The whole turn is scaled down
+    // instead, keeping its axis, and its strongest part still gets full torque (owner, 2026-12-06,
+    // runbook K17: mouse roll stays at full strength).
+    public const float FullTorqueInput = 20f;
+    // Roll indicator per unit of turn about the cockpit's backward axis: 20 / 4 * 0.2 = 1 / 20 torque.
+    public const float RollPerTurn = 4f;
+
     public static void CameraRelativeSteer(Vector2 mouse, Vector3D cameraRight, Vector3D up,
         Vector3D hullRight, Vector3D hullUp, Vector3D hullBackward, out Vector2 rotation, out float roll)
     {
         var turn = cameraRight * mouse.X + up * mouse.Y;
-        rotation = new Vector2((float)Vector3D.Dot(turn, hullRight), (float)Vector3D.Dot(turn, hullUp));
-        roll = MathHelper.Clamp((float)Vector3D.Dot(turn, hullBackward) / 4f, -5f, 5f);
+        var pitch = Vector3D.Dot(turn, hullRight);
+        var yaw = Vector3D.Dot(turn, hullUp);
+        var along = Vector3D.Dot(turn, hullBackward);
+        var load = Math.Max(Math.Sqrt(pitch * pitch + yaw * yaw), Math.Abs(along)) / FullTorqueInput;
+        var scale = load > 1.0 ? 1.0 / load : 1.0;
+        rotation = new Vector2((float)(pitch * scale), (float)(yaw * scale));
+        roll = MathHelper.Clamp((float)(along * scale) / RollPerTurn, -5f, 5f);
     }
 
     // Which up the camera uses: gravity's on planets, the ship's in space, with a hard cut between
@@ -95,6 +165,8 @@ public static class CameraMath
     }
 
     // The camera's up during the eased cut: the old up at progress 0, the new one at 1, smoothstep between.
+    // Given any other vector it turns it by the same rotation, so a direction square to the new up
+    // stays square to the eased one.
     public static Vector3D EaseUp(Vector3D toUp, Vector3D axis, double angle, float progress)
     {
         var t = MathHelper.Clamp(progress, 0f, 1f);
@@ -113,6 +185,129 @@ public static class CameraMath
         latch.Gravity = !latch.Gravity;
         latch.Pending = 0f;
         return true;
+    }
+
+    // Owner, 2026-12-13: in a backward loop the level camera spun round the plane, because the nose's
+    // direction across the ground flips as it passes straight up. Once the nose goes past the nose-up
+    // angle (75 degrees) or the nose-down angle (60), in a loop or a split-S, the camera uses the
+    // ship's up instead, as in space, and rolls over the top with the plane. It keeps the ship's up
+    // while the plane stays inverted after that, and leaves it once the plane is upright again
+    // (rolled under 80 degrees, nose 10 degrees under its side's angle). A roll alone never switches: a barrel roll or inverted flight reached by rolling
+    // keeps the level horizon (owner, 2026-12-13: the switch yanked the camera in a barrel roll).
+    // The gap between the entry and exit levels keeps a hull near a level from switching back and
+    // forth; there is no timed wait (owner: "quick but smooth transitions").
+    // Owner, 2026-12-13: a loop flown with some bank never got its nose past 75 degrees (a 15 degree
+    // bank tops out at exactly 75), so the camera spun over the top as before. The camera also switches
+    // when the plane goes over the top: nose 15 degrees under its side's angle (at least
+    // ManeuverOverTopMinDeg) with the plane tilted more than 90 degrees from upright.
+    // Owner, 2026-12-13: the nose angles are settings, one for nose up and one for nose down
+    // (Config.InvertedNoseUp, InvertedNoseDown), each used on its own side. The tilted-over entry is
+    // ManeuverOverTopGapDeg under the angle and the exit ManeuverExitGapDeg under it. The tilted-over
+    // entry never goes under ManeuverOverTopMinDeg: a wide barrel roll (30 degrees a second of roll
+    // with a 40 degree a second pull) has its nose 53.5 degrees up or down while upside down, and a
+    // rover tumbling down a steep slope on its roof is no loop either. The angles themselves stop at
+    // ManeuverOverTopMinDeg too, and the nose-down angle at ManeuverNoseDownMaxDeg: an 85 degree dive
+    // with a higher angle never switches, and the level camera flips through its bottom (a one-frame
+    // change of 28.6, over the limit of 25).
+    public const double ManeuverNoseUpDeg = 75.0;
+    public const double ManeuverNoseDownDeg = 60.0;
+    public const double ManeuverNoseUpMaxDeg = 89.0;
+    public const double ManeuverNoseDownMaxDeg = 82.0;
+    public const double ManeuverOverTopGapDeg = 15.0;
+    public const double ManeuverOverTopMinDeg = 57.0;
+    public const double ManeuverExitGapDeg = 10.0;
+    public const double ManeuverOverTopTiltDeg = 90.0;
+    public const double ManeuverTiltExitDeg = 80.0;
+    // How long the turn between the level camera and the ship camera for a loop takes, as a
+    // smoothstep (owner, 2026-12-13: a quarter second was far too fast); see CameraRig.
+    public const float ManeuverCutSeconds = 1f;
+
+    // A nose angle setting kept in its range; 0 or NaN gives the default.
+    public static double NoseAngle(float setting, double defaultDeg, double maxDeg) =>
+        setting > 0f ? MathHelper.Clamp(setting, ManeuverOverTopMinDeg, maxDeg) : defaultDeg;
+
+    // was is the state on the last frame: it picks the entry rule or the exit rule. upDeg and downDeg
+    // are the nose angles above and below the horizon.
+    public static bool Maneuvering(Vector3D hullUp, Vector3D hullForward, Vector3D gravityUp, bool was,
+        double upDeg = ManeuverNoseUpDeg, double downDeg = ManeuverNoseDownDeg)
+    {
+        var pitch = PitchOf(hullForward, gravityUp);
+        var nose = Math.Abs(pitch);
+        var angle = pitch >= 0f ? upDeg : downDeg;
+        var tilt = MathHelper.ToDegrees(Math.Acos(MathHelper.Clamp(Vector3D.Dot(hullUp, gravityUp), -1.0, 1.0)));
+        if (!was)
+            return nose > angle || (nose > Math.Max(angle - ManeuverOverTopGapDeg, ManeuverOverTopMinDeg) && tilt > ManeuverOverTopTiltDeg);
+
+        return tilt > ManeuverTiltExitDeg || nose > angle - ManeuverExitGapDeg;
+    }
+
+    // Owner, 2026-12-13: a marker while the camera rides the ship's up for a loop. Its opacity is the
+    // ship camera's share of the view (CameraRig.ShipShare), so it fades in and out with the turn.
+    public const string ShipUpLabel = "INVERTED VIEW";
+
+    // The axis mouse up and down pitch about: the hull's heading on the camera's up, turned to its
+    // right. The camera's own right lags the hull in a hard turn, and pitching about it mixed roll
+    // into a pull-up (owner, 2026-12-13). With the ship's up (a loop) this is simply the ship's right.
+    public static Vector3D SteeringRight(Vector3D hullHeading, Vector3D up, Vector3D fallback) =>
+        Vector3D.Cross(Flatten(hullHeading, up, fallback), up);
+
+    // Bank hold (owner, 2026-12-13: a fast pitch and yaw flick left the ship badly banked). The mouse
+    // asks the gyros for an angular acceleration, but the ship's spin stays fixed in the world: as the
+    // ship yaws, the pitch spin it already has is left about the old wing line, which now points
+    // partly along the nose, so part of it becomes a roll nothing asked for. It keeps building after
+    // the mouse stops, while the ship coasts and the gyros brake the whole spin together. The hold
+    // opposes the spin about the level fore-and-aft axis and the bank drifted since the mouse turn
+    // began, for the turn and BankHoldSettleSeconds after it. It is written as an angular
+    // acceleration (a critically damped pull back to the starting bank) divided by the acceleration
+    // the gyros give at full input, so a light fighter and a heavy plane settle alike.
+    public const double BankRateGain = 24.0;
+    public const double BankAngleGain = 144.0;
+    // Indicator units: 0.8 of full roll, so the hold never takes all of the gyros.
+    public const double BankHoldCap = 16.0;
+    public const float BankHoldSettleSeconds = 0.6f;
+    // With the wings within about 6 degrees of vertical there is no level wing line to hold.
+    public const double BankHoldMinWingCos = 0.1;
+    // MyGridGyroSystem.UpdateGyros divides the gyro torque by the largest principal inertia, but never
+    // by less than this (its INV_TENSOR_MAX_LIMIT), and scales each axis by its inertia, so every
+    // axis gets the same acceleration at full input.
+    public const double GyroInertiaFloor = 125000.0;
+
+    public static double FullAcceleration(double gyroForce, double largestInertia) =>
+        gyroForce / Math.Max(largestInertia, GyroInertiaFloor);
+
+    // The wing line's tilt above the camera's level, in radians.
+    public static double Bank(Vector3D hullRight, Vector3D up) =>
+        Math.Asin(MathHelper.Clamp(Vector3D.Dot(hullRight, up), -1.0, 1.0));
+
+    // Q/E or key and gamepad steering take the bank over; otherwise the hold runs through a mouse turn
+    // and the settle time after it.
+    public static bool BankHoldActive(bool keysUsed, bool started, float secondsSinceMouse) =>
+        !keysUsed && started && secondsSinceMouse <= BankHoldSettleSeconds;
+
+    // The hold as a turn in indicator units, on the same world axes as CameraRelativeSteer's turn.
+    public static Vector3D BankHoldTurn(Vector3D hullRight, Vector3D up, Vector3D angularVelocity, double bankDrift, double fullAcceleration)
+    {
+        var axis = Vector3D.Cross(hullRight, up);
+        var length = axis.Length();
+        if (length < BankHoldMinWingCos || fullAcceleration <= 1e-6)
+            return Vector3D.Zero;
+
+        axis /= length;
+        var acceleration = BankRateGain * Vector3D.Dot(angularVelocity, axis) + BankAngleGain * bankDrift;
+        return axis * MathHelper.Clamp(FullTorqueInput * acceleration / fullAcceleration, -BankHoldCap, BankHoldCap);
+    }
+
+    // Adds a turn to the steering input in the cockpit's axes, as CameraRelativeSteer does, without
+    // its scaling: the game caps pitch and yaw together and the gyros cap roll on its own. rollOnly,
+    // for the settle after the mouse stops, keeps just the roll: MyGridGyroSystem brakes an axis only
+    // while its input is zero or against the spin, so hold input on pitch or yaw would let the ship
+    // coast on in its turn.
+    public static void AddTurn(Vector3D turn, Vector3D hullRight, Vector3D hullUp, Vector3D hullBackward, bool rollOnly,
+        ref Vector2 rotation, ref float roll)
+    {
+        if (!rollOnly)
+            rotation += new Vector2((float)Vector3D.Dot(turn, hullRight), (float)Vector3D.Dot(turn, hullUp));
+        roll += (float)(Vector3D.Dot(turn, hullBackward) / RollPerTurn);
     }
 
     // Applies the shortest rotation that takes fromUp to toUp to v, so the camera's heading turns with
@@ -212,9 +407,88 @@ public static class CameraMath
         return view;
     }
 
+    // Owner, 2026-12-13: a rover shook in and out under hard acceleration with Position lag 0. Each
+    // wheel is its own grid, a corner wheel usually sets the measured size, and the camera distance is
+    // size times zoom, so wheel chatter went straight into the distance. The measured shape (size,
+    // roof height, half length and half width, all in the vehicle's own axes) is now smoothed: a
+    // critically damped follow, so a real change of shape (a turret swinging, a rotor docking) eases in
+    // over about half a second and a 10 Hz wobble is cut to under a hundredth. It smooths numbers, not
+    // the camera's place, so the camera still follows the vehicle without lag.
+    public const float ShapeSmoothSeconds = 0.35f;
+
+    public struct Smoothed
+    {
+        public double Value;
+        public double Rate;
+    }
+
+    // One step of the shape smoothing toward measured (the common SmoothDamp form, Game Programming Gems 4,
+    // stable at any frame time); snap jumps straight to it. A steady measure gives back exactly that measure.
+    public static double SmoothShape(ref Smoothed shape, double measured, float dt, bool snap)
+    {
+        if (snap || dt <= 0f)
+        {
+            shape.Value = measured;
+            shape.Rate = 0.0;
+            return measured;
+        }
+
+        var omega = 2.0 / ShapeSmoothSeconds;
+        var x = omega * dt;
+        var decay = 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x);
+        var gap = shape.Value - measured;
+        var push = (shape.Rate + omega * gap) * dt;
+        shape.Rate = (shape.Rate - omega * push) * decay;
+        shape.Value = measured + (gap + push) * decay;
+        return shape.Value;
+    }
+
     // Fraction of the remaining distance to close this frame for a lag time constant.
     public static float Follow(float dt, float lagSeconds) =>
         lagSeconds <= 0f ? 1f : 1f - (float)Math.Exp(-dt / lagSeconds);
+
+    // How fast the chase (free look on Alt, Alt released) closes the gap to the vehicle, per second:
+    // a lag time constant of 1 / rate. Owner, 2026-12-13: the yaw lagged a turn like vanilla's, so it
+    // went from 6 to 10 (behind a steady 90 degrees per second turn by 8 degrees instead of 14). Owner,
+    // later that day: pitch lag the same as yaw's, everywhere, so pitch went from 6 to 10 as well. A
+    // rover's nose bouncing over bumps now moves the view a little more.
+    public const float YawChaseRate = 10f;
+    public const float PitchChaseRate = YawChaseRate;
+
+    // One frame of the chase: the camera's level heading toward the target heading, and its view
+    // pitch toward the target pitch.
+    public static Vector3D ChaseHeading(Vector3D heading, Vector3D target, Vector3D up, float dt) =>
+        Flatten(Vector3D.Lerp(heading, target, Follow(dt, 1f / YawChaseRate)), up, heading);
+
+    public static float ChasePitch(float pitch, float target, float dt) =>
+        pitch + (target - pitch) * Follow(dt, 1f / PitchChaseRate);
+
+    // Owner, 2026-12-13: in the loop view the pitch was locked rock solid to the vehicle while yaw
+    // lagged. With the ship's up the chase target never moves (the nose is always level on its own
+    // up), so the camera instead trails each frame's pitch of the hull, and ChasePitch brings it back.
+    // The trail is the hull's step scaled so that, with the chase after it, the camera sits as far
+    // behind a steady pull as a continuous chase would (rate / PitchChaseRate) at any frame rate.
+    public static float PitchTrail(float stepDeg, float dt)
+    {
+        if (dt <= 0f)
+            return stepDeg;
+
+        var kept = (float)Math.Exp(-PitchChaseRate * dt);
+        return stepDeg * (1f - kept) / (PitchChaseRate * dt * kept);
+    }
+
+    // How far the hull's nose turned up about its own right axis from lastHull to hull, in degrees
+    // (negative down). A roll or a yaw turns it by nothing.
+    public static float NosePitchStep(MatrixD lastHull, MatrixD hull)
+    {
+        var right = hull.Right;
+        var from = lastHull.Forward - right * Vector3D.Dot(lastHull.Forward, right);
+        var to = hull.Forward - right * Vector3D.Dot(hull.Forward, right);
+        if (from.LengthSquared() < 1e-12 || to.LengthSquared() < 1e-12)
+            return 0f;
+
+        return (float)MathHelper.ToDegrees(Math.Atan2(Vector3D.Dot(Vector3D.Cross(from, to), right), Vector3D.Dot(from, to)));
+    }
 
     // Scroll up zooms in. The zoom is a multiple of the grid size.
     public static float Zoom(float zoom, int wheelDelta, float min, float max)

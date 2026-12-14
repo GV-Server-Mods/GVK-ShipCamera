@@ -14,30 +14,44 @@ Made for the GV: Deserts of Kharak server, and works on any server. The vanilla 
 - **Looking up**, the camera swings down around the pivot. High in the air it keeps going, under the hull if you look far enough up. The view tilts further than the camera swings (look-up framing), so your grid sits low on screen and you look past it, not at its belly.
 - **The ground is a floor, and so is a deck.** Near the ground the camera stops at the ground plus a margin, measured from the terrain under it or whatever lies straight below the camera (a carrier deck, rock, dug terrain; your own grids don't count, and in space "below" is the ship's down), and holds there while only the view tilts up: you see the sky, not your hull. The look-up blend angle sets how gently it eases into that stop. It never climbs back up or slides in under the hull. Other grids and rock walls pull the camera in, as in vanilla. Grids docked by connector or locked by landing gear don't, unless they are static (a base or station) or, with **Only pass through smaller attached grids** on (the default), larger than your vehicle, such as a carrier you are parked on (its turrets and doors count as part of it). Ships docked at the same station as you aren't attached to you, so they still block. Attached grids also stay out of the orbit's size.
 - **Optional position lag; the view never lags.** Off by default. When set, the lag runs with the ship, so a fast ship isn't trailed.
+- **Steady framing.** The vehicle's measured size is smoothed over about half a second, so wheel chatter under hard acceleration doesn't shake the camera in and out; a turret or rotor swing eases into the framing over the same time.
 - **Alt + scroll zooms**, in multiples of the grid's size, so a rover and a carrier both frame well. The scroll wheel alone stays with WeaponCore, which cycles targets with it.
-- **Vanilla elsewhere:** in first person, at turret controls and in camera blocks.
+- **Vanilla elsewhere:** in first person, at turret controls, in camera blocks and in spectator view, including spectator locked onto a grid.
 - **Other plugins:** No Forced Camera Zoom changes the same vanilla camera, so it has no effect while this camera drives a cockpit; it still works everywhere else.
 
 The cockpit stays the game's camera controller, so WeaponCore's reticle, click-to-target and manual turret aim keep working and aim where the camera looks.
 
 ## Mouse modes
 
-Press **`/`** while piloting to switch modes. A note on screen shows the new mode. A seat that isn't flying the ship (a passenger seat, or a cockpit while another one has control) always uses mouse on camera, since its mouse can't steer; your chosen mode is kept for when you fly.
+Press **`/`** while piloting in third person to cycle the modes: free look on Alt, mouse on camera, vanilla, and back to free look on Alt. A note on screen shows the new mode. A seat that isn't flying the ship (a passenger seat, or a cockpit while another one has control) uses mouse on camera, since its mouse can't steer, or vanilla if you pick it; there `/` switches between those two, and your chosen mode is kept for when you fly.
 
 | Mode | Mouse | Camera |
 |---|---|---|
-| Free look on Alt (default) | Flies the ship relative to the camera: left and right turn about the camera's up (gravity's up on planets), up and down pitch about the camera's right, even when the hull is rolled or upside down. Hold Alt to aim the camera instead. | Follows the hull's heading; while Alt is held its heading is fixed in the world. |
+| Free look on Alt (default) | Flies the ship relative to the camera: left and right turn about the camera's up (gravity's up on planets), up and down pitch the nose about the ship's right laid level (so a pull-up in a hard turn stays a pull-up while the camera catches up), even when the hull is rolled or upside down. Hold Alt to aim the camera instead. | Follows the hull's heading; while Alt is held its heading is fixed in the world. |
 | Mouse on camera | Only aims the camera. The plugin keeps it from the gyros, so this works with gyros on. Keys and gamepad still rotate the ship. | Heading fixed in the world: turning the hull doesn't swing it. |
+| Vanilla | Flies the ship as in the unmodded game. | The game's own third-person camera. The plugin changes nothing until you press `/` again. |
 
-Free look on Alt follows the hull because the mouse steers the hull there; mouse on camera stays world-fixed (owner, 2026-12-06). Camera-relative steering can be turned off in Settings; keys and gamepad always steer in the hull's own axes.
+**Gyro override.** Some scripts and mods fly the ship themselves by turning on a gyro's **Override** and reading your mouse and roll keys; flight assists are an example. With the default **Camera-relative steering** choice, **On Unless Gyro Override**, camera-relative steering switches off while any working gyro on the ship has Override on, so the mouse works as in vanilla and the plugin doesn't fight the script (it would otherwise add roll the script didn't ask for). Camera-relative steering returns as soon as Override is off. Pick **Always On** to keep it even while Override is on. Mouse on camera still keeps the mouse off the cockpit, since that is what the mode is for. For a script that still misbehaves, use Vanilla mode.
+
+**Holding the bank.** On a planet, camera-relative steering keeps the wings at the bank they had when the mouse turn began, through the turn and for about half a second after it, so a fast flick mixing pitch and yaw no longer leaves the ship rolled. It works with each ship's gyro strength and never uses more than 80% of the roll. Q/E roll and key or gamepad steering take over the bank as before.
+
+Free look on Alt follows the hull because the mouse steers the hull there; mouse on camera stays world-fixed (owner, 2026-12-06). Keys and gamepad always steer in the hull's own axes.
+
+**Loops.** In free look on Alt on a planet, once the nose passes the nose-up angle (75° by default) above the horizon or the nose-down angle (60°) below it (pulling into a loop, diving, or a split-S), or comes within 15° of that angle while the plane is tilted more than 90° from upright (a loop or split-S flown with some bank; never under 57°), the camera turns smoothly to the ship's up over one second, as in space, and is settled behind the plane about a second after the switch, and follows the plane over the top instead of spinning round it. On the ship's up, here and in space, the camera's pitch trails a pull by a tenth of a second's turn (9° at 90° a second) and catches up when the pull stops; the roll stays locked to the plane. That is the same as its yaw trails a turn, and its pitch trails the nose on a level horizon. During that turn the level view holds the heading it had when the loop started and blends into the view behind the ship, easing in and out, so nothing flips or jumps. The camera's place round the plane (its height, and how far look-up framing drops it) eases over a second and a half instead, so it settles gently even at full framing; in steady flight it sits where it always did. A split-S has to roll the picture upright as well; that roll speeds up gently, runs steady and slows gently to a stop, about two seconds in all (1.9), and it always finishes before the camera turns back to gravity's up. Near straight up or down, the level view follows the line of the wings rather than the nose's direction across the ground, which swings round with any bank. The mouse's steering axes turn with the camera, so pulling back keeps pulling the nose up. Holding Alt during the turn aims the view with the mouse as usual while the blend carries on. The camera keeps the ship's up while the plane stays inverted after the loop, and turns back to gravity's up as soon as the plane is upright again (rolled under 80°, nose 10° under its angle: 65° up or 50° down by default). While the camera uses the ship's up for a loop, an amber **INVERTED VIEW** label shows under the altitude readout below the crosshair; it fades in and out with the camera's turn. Rolling alone never switches it: a barrel roll, inverted flight reached by rolling, a banked turn or a knife-edge keeps the level horizon, and so does a rover on a slope or on its roof. A rover heading down a slope steeper than the nose-down angle switches too.
+
+**Inverted view** in Settings turns all this off: the camera then keeps gravity's up and swings round at the top of a loop and the bottom of a split-S, as a level camera must. Turned off during a loop, it takes effect once that loop ends. **Inverted view: nose-up angle** (57° to 89°) and **nose-down angle** (57° to 82°) set where it switches. Neither goes under 57°: a wide barrel roll (a slow roll with a hard pull) lifts or drops the nose to 54° while upside down, and 57° keeps it on the level horizon. The nose-down angle stops at 82°: a dive at 85° would then never switch, and the level camera turns round abruptly at the bottom. The nose-down default used to be 75°; it is now 60°, so dives and split-Ss switch earlier.
+
+**Limits.** Fast aircraft maneuvers such as a split-S are outside what this rover camera is tuned for; a separate airplane mode is planned.
 
 `/` is unbound in vanilla and in WeaponCore, which uses Alt, Ctrl, Shift, R, Middle mouse, NumPad0, Decimal and Page Up/Down. Rebind it with **Mouse mode key** in Settings.
 
 ## Tuning
 
-Open Pulsar's plugin list, select **Rover Camera** and click **Settings**. **Reset to defaults** at the bottom puts every setting back. **Return to center** (on by default) swings the camera back behind the ship when you release Alt; off, the camera keeps the angle you left it at and turns with the ship. Every number lives in `ClientPlugin/Config.cs`:
+Open Pulsar's plugin list, select **Rover Camera** and click **Settings**. **Reset to defaults** at the bottom puts every setting back. **Camera-relative steering** is one choice for free look on Alt: **Off** (the mouse turns the ship in its own axes, as in vanilla), **Always On**, or **On Unless Gyro Override** (the default: camera-relative, but as in vanilla while any gyro on the ship has Override on; see Gyro override above). **Return to center** (on by default) swings the camera back behind the ship when you release Alt; off, the camera keeps the angle you left it at and turns with the ship. Every number lives in `ClientPlugin/Config.cs`:
 
 Each setting's tooltip in game says what raising and lowering it does.
+
+The look limits are soft: the view slows over the last 12° before a limit instead of stopping dead there, and never moves past it. This holds for free look, for the chase and in a loop; if the turn into or out of a loop leaves the view past a limit, the chase brings it back instead of snapping it.
 
 | Setting | Default | Higher | Lower |
 |---|---|---|---|
@@ -52,6 +66,9 @@ Each setting's tooltip in game says what raising and lowering it does.
 | Closest zoom | 1.5x | | Alt+scroll zooms in closer |
 | Farthest zoom | 8x | Alt+scroll zooms out farther | |
 | Chase angle | -15° | free look on Alt: camera level with your vehicle; above 0° it looks up | camera higher, looking down on your vehicle |
+| Inverted view | on | | off: gravity's up always; the camera swings round at the top of a loop |
+| Inverted view: nose-up angle | 75° | keeps the level camera longer in a climb, to 89° | switches earlier in a climb, down to 57° |
+| Inverted view: nose-down angle | 60° (75° before) | keeps the level camera longer in a dive, to 82° | switches earlier in a dive or a split-S, down to 57° |
 
 ## Build
 
