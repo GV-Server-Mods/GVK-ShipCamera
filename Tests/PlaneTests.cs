@@ -193,12 +193,8 @@ public class PlaneTests
     // 15 degrees a second beyond the plane's own largest change (the owner's target for flights,
     // TransitionTests.NoFlightJerksTheCamera), and the label never shows in the plane camera except
     // to fade out, at most a second.
-    // Two cases are left out. A switch to the rover camera that a loop follows within a second runs
-    // into a fault the rover camera already had: a turn out of the loop view reversed by a new loop
-    // stalls at about a fifteenth of its speed (CameraRig.Turn's reversal stops once the speed turns
-    // positive), so the camera stays part way between the two views through the loop; it is reported
-    // to the owner, not changed here. And a switch in the middle of two barrel rolls at 360 degrees a
-    // second, which TwoFastBarrelRollsSwitchWithinTheirPeak pins.
+    // A switch in the middle of two barrel rolls at 360 degrees a second is left out:
+    // TwoFastBarrelRollsSwitchWithinTheirPeak pins it.
     private const double SwitchChangeDeg = 15.0;
 
     // The turn to the ship camera is done within this many frames of the switch: a switch in the
@@ -219,8 +215,6 @@ public class PlaneTests
             for (var at = 10; at < frames - 60; at += 10)
             {
                 var run = Switched(name, toPlane, at);
-                if (!toPlane && run.Entries.Any(entry => entry > at && entry < at + 60))
-                    continue;
                 if (run.MostChange() > run.PlaneChange() + SwitchChangeDeg)
                     bad.Add($"{(toPlane ? "to plane" : "to rover")} at {at}: {run.MostChange():F1} against the plane's {run.PlaneChange():F1}");
                 for (var k = toPlane ? at : 0; k < (toPlane ? run.Shares.Count : at); k++)

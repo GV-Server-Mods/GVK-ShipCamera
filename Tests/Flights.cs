@@ -52,6 +52,18 @@ internal static class Flights
             yield return plane.Fly(pullDeg, rollDeg);
     }
 
+    // Pieces flown one after another from wings banked bankDeg: each a pitch rate and a roll rate
+    // (degrees a second) held for its seconds, the rates slewing between pieces as the gyros allow.
+    public static IEnumerable<MatrixD> Segments(double bankDeg, params (double Pitch, double Roll, double Seconds)[] pieces)
+    {
+        var plane = new Plane(bankDeg);
+        foreach (var (pitch, roll, seconds) in pieces)
+        {
+            for (var i = 0; i < Math.Round(seconds * 60.0); i++)
+                yield return plane.Fly(pitch, roll);
+        }
+    }
+
     // A backward loop: pull at pullDeg a second for a full turn, then level out.
     public static IEnumerable<MatrixD> Loop(double pullDeg, double bankDeg = 0.0)
     {
