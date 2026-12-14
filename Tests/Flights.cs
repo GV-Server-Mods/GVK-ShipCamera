@@ -115,57 +115,6 @@ internal static class Flights
         }
     }
 
-    // A split-S flown slowly: roll inverted at rollRate, hold inverted for holdSeconds, then pull
-    // through at pullDeg a second to level, and fly level a second.
-    public static IEnumerable<MatrixD> SplitSHeld(double pullDeg, double rollRate = 180.0, double holdSeconds = 0.5)
-    {
-        var plane = new Plane(0.0);
-        var stage = 0;
-        var held = 0.0;
-        var frames = (int)((180.0 / rollRate + holdSeconds + 180.0 / pullDeg + 2.0) * 60.0);
-        for (var i = 0; i < frames; i++)
-        {
-            if (stage == 0 && plane.Rolled >= 180.0 - rollRate * rollRate / (2 * Accel))
-                stage = 1;
-            if (stage == 1 && (held += Dt) >= holdSeconds)
-                stage = 2;
-            if (stage == 2 && plane.Pitched >= 180.0 - pullDeg * pullDeg / (2 * Accel))
-                stage = 3;
-            yield return plane.Fly(stage == 2 ? pullDeg : 0.0, stage == 0 ? rollRate : 0.0);
-        }
-    }
-
-    // A barrel roll from level: turns full rolls at rollRate with the nose pitching at pitchRate
-    // (degrees a second about the wings, negative a push) the whole time, then level flight a second.
-    public static IEnumerable<MatrixD> BarrelRoll(double rollRate, double pitchRate, double turns = 1.0)
-    {
-        var plane = new Plane(0.0);
-        var stage = 0;
-        var frames = (int)((360.0 * turns / rollRate + 1.5) * 60.0);
-        for (var i = 0; i < frames; i++)
-        {
-            if (stage == 0 && plane.Rolled >= 360.0 * turns - rollRate * rollRate / (2 * Accel))
-                stage = 1;
-            yield return plane.Fly(stage == 0 ? pitchRate : 0.0, stage == 0 ? rollRate : 0.0);
-        }
-    }
-
-    // An Immelmann: half a loop at pullDeg a second, then a half roll upright at the top, then level.
-    public static IEnumerable<MatrixD> Immelmann(double pullDeg)
-    {
-        var plane = new Plane(0.0);
-        var stage = 0;
-        var frames = (int)((180.0 / pullDeg + 1.0 + 2.0) * 60.0);
-        for (var i = 0; i < frames; i++)
-        {
-            if (stage == 0 && plane.Pitched >= 180.0 - pullDeg * pullDeg / (2 * Accel))
-                stage = 1;
-            if (stage == 1 && plane.Rolled >= 180.0 - 180.0 * 180.0 / (2 * Accel))
-                stage = 2;
-            yield return plane.Fly(stage == 0 ? pullDeg : 0.0, stage == 1 ? 180.0 : 0.0);
-        }
-    }
-
     // A split-S: roll inverted (rollDeg, 180 for a clean one), then pull through to level.
     public static IEnumerable<MatrixD> SplitS(double pullDeg, double rollDeg = 180.0)
     {
