@@ -19,7 +19,7 @@ public sealed class CameraRig
     // as the nose passes straight up. When the loop ends before the turn into it has (a split-S), the turn in still
     // finishes first: the level camera stopped following at its start, and the plane has turned round
     // since. A turn out cut short by a new loop reverses: the share's speed turns round over
-    // TurnReverseSeconds instead of at once.
+    // TurnReverseSeconds instead of at once, through zero and on to the turn in's full speed.
     public const float TurnReverseSeconds = 0.25f;
 
     // Owner, 2026-12-13: near straight up or down, the nose's direction across the ground swings fast
@@ -347,11 +347,15 @@ public sealed class CameraRig
             Blend(hull, 1f);
             bigTurn = sweep > BigRollDeg;
         }
-        else if (speed <= 0f)
+        else
         {
-            // A turn out reverses for a new loop; a turn in always finishes.
+            // A turn out reverses for a new loop; a turn in always finishes, a reversed one included:
+            // its speed keeps turning round until it is the turn in's whole speed. (Owner,
+            // 2026-12-13: it stopped turning round once the speed crossed zero, so a second loop
+            // started during the turn out of the first crawled at a fifteenth of the speed, part
+            // blended, and the mouse's steering axes flipped.)
             var step = 2f * full / TurnReverseSeconds * dt;
-            speed = MathHelper.Clamp((Maneuver ? full : -full) - speed, -step, step) + speed;
+            speed = MathHelper.Clamp((Maneuver || speed > 0f ? full : -full) - speed, -step, step) + speed;
         }
 
         // A big turn takes BigTurnSeconds. Otherwise the share's smoothstep peaks at 1.5 times its
