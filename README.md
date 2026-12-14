@@ -30,6 +30,38 @@ The cockpit stays the game's camera controller, so WeaponCore's reticle, click-t
 
 Switching the type while seated eases: the view turns between the level camera and the ship camera as it does for a loop (one second, a little longer with a big roll to make), and the pivot and chase angle ease over the same second. Nothing flips. Switched to Plane during a loop, the INVERTED VIEW label fades out over a second.
 
+## Cockpit tags
+
+A builder can set the camera for a vehicle in its cockpit's **Custom Data**, so a plane flies with the plane camera and a rover with the rover camera without each player changing settings. Paste this into the cockpit's Custom Data and keep the lines you want:
+
+```ini
+[ShipCamera]
+profile=plane
+inverted=off
+noseup=70
+nosedown=65
+zoom=2-6
+lag=0.1
+look=-45,80
+```
+
+| Key | Value | Sets |
+|---|---|---|
+| `profile` | `rover` or `plane` | Camera type |
+| `inverted` | `on` or `off` | Inverted view |
+| `noseup` | degrees, 57 to 89 | Inverted view: nose-up angle |
+| `nosedown` | degrees, 57 to 82 | Inverted view: nose-down angle |
+| `zoom` | closest-farthest, such as `2-6` | Closest zoom (0.5 to 5) and Farthest zoom (2 to 20) |
+| `lag` | seconds, 0 to 1 | Position lag, but only lower than the player's own |
+| `look` | down,up, such as `-45,80` | Look down limit (-89 to 0) and Look up limit (0 to 89) |
+
+- The section may also be called `[RoverCamera]`. It sits beside other sections, such as a programmable block script's; only this one is read, up to the next `[section]` or a `---` line. Lines starting with `;` or `#` are comments.
+- Values outside a setting's range are pulled in to its slider's range. A key the plugin doesn't know, or a value it can't read, is skipped; a red note names the first one, once per cockpit until its Custom Data changes.
+- Tags never change a player's controls: the mouse mode, the `/` key, Vanilla and camera-relative steering stay the player's. Position lag can be lowered but never raised past the player's setting, so a vehicle can't make anyone motion sick. Every setting a tag doesn't set is the player's.
+- The plugin reads the seat you sit in. A seat without the section (a passenger seat, say) uses the tags of the cockpit flying the grid, or of the grid's Main Cockpit while nobody flies it, so one tagged main cockpit covers the whole vehicle. Passenger seats still use mouse on camera. Remote control is not driven by the plugin, so its tags do nothing.
+- Sitting in a tagged cockpit shows a note such as **Rover Camera: plane profile (cockpit)**. An edit while you sit, by hand or by a programmable block, applies within a second; a change of profile eases over one second, as switching Camera type does.
+- **Use cockpit tags** in Settings (on by default) turns all this off: your own settings everywhere.
+
 ## Mouse modes
 
 Press **`/`** while piloting in third person to cycle the modes: free look on Alt, mouse on camera, vanilla, and back to free look on Alt. A note on screen shows the new mode. A seat that isn't flying the ship (a passenger seat, or a cockpit while another one has control) uses mouse on camera, since its mouse can't steer, or vanilla if you pick it; there `/` switches between those two, and your chosen mode is kept for when you fly.
@@ -67,6 +99,7 @@ Pivot level, Look-up framing, Chase angle and the Inverted view settings apply t
 | Setting | Default | Higher | Lower |
 |---|---|---|---|
 | Camera type | Rover | | Plane: the ship's up everywhere (see Camera types) |
+| Use cockpit tags | on | | off: cockpit tags are ignored (see Cockpit tags) |
 | Pivot level | 100% | camera looks down on your vehicle; 150% is half its height above the roof | camera level with your vehicle; 0% is the centre of mass |
 | Ground floor | 2.5 m | camera stays clear of rocks and bumps | camera looks up from closer to the ground |
 | Look down limit | -60° | | look further down, to -89° |

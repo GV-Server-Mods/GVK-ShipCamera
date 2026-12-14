@@ -15,6 +15,7 @@ using Sandbox.Game.World;
 using Sandbox.Graphics;
 using Sandbox.Graphics.GUI;
 using Sandbox.ModAPI;
+using VRage.Game;
 using VRage.Game.Entity;
 using VRage.Game.Localization;
 using VRage.Input;
@@ -46,6 +47,9 @@ internal static class ShipCamera
     private const float PlanetGravity = 0.25f;
     private const float CutHoldSeconds = 0.5f;
     private const int GroupRefreshTicks = 60;
+    // Cockpit tags are read this often (and on sitting): a live edit applies within a second.
+    private const int TagPollTicks = 60;
+    private const int NoteMs = 3000;
 
     // Private fields of MyThirdPersonSpectator. Kept in their own class: if a game update renames one,
     // only this class fails to load, and the Update patch turns the camera off instead of crashing.
@@ -87,6 +91,15 @@ internal static class ShipCamera
     private static CameraTypes.Framing framing;
     private static HkShape sphere;
     private static bool hasSphere;
+    // Cockpit tags (CockpitTags): the seat's, and the flying cockpit's for a seat without its own.
+    private static readonly TagReader seatTags = new TagReader();
+    private static readonly TagReader mainTags = new TagReader();
+    private static readonly BadKeyNotes badKeyNotes = new BadKeyNotes();
+    private static CockpitTags.Tags tags;
+    private static bool tagsFromMain;
+    private static int nextTagPoll;
+    // This frame's camera settings: the player's with the tags on top.
+    private static CameraValues values;
 
     private static Config Config => Config.Current;
 
@@ -185,10 +198,28 @@ internal static class ShipCamera
     public static MouseMode Mode =>
         cockpit != null ? MouseModes.Effective(Config.Mode, IsFlying(cockpit)) : Config.Mode;
 
-    // The one place the camera type is chosen: the saved setting.
-    private static bool PlaneCamera => CameraTypes.Known(Config.CameraType) == CameraType.Plane;
+    // The one place the camera type is chosen: the saved setting, or a cockpit tag.
+    private static bool PlaneCamera => CameraTypes.Known(values.Type) == CameraType.Plane;
 
-    public static void AddZoom(int wheelDelta) => zoom = CameraMath.Zoom(zoom, wheelDelta, Config.ZoomMin, Config.ZoomMax);
+    public static void AddZoom(int wheelDelta)
+    {
+        var current = Values();
+        zoom = CameraMath.Zoom(zoom, wheelDelta, current.ZoomMin, current.ZoomMax);
+    }
+
+    // The player's camera settings with the tags in use on top (CockpitTags.Apply).
+    private static CameraValues Values() => CockpitTags.Apply(new CameraValues
+    {
+        Type = Config.CameraType,
+        InvertedView = Config.InvertedView,
+        NoseUp = Config.InvertedNoseUp,
+        NoseDown = Config.InvertedNoseDown,
+        ZoomMin = Config.ZoomMin,
+        ZoomMax = Config.ZoomMax,
+        PositionLag = Config.PositionLag,
+        PitchMin = Config.PitchMin,
+        PitchMax = Config.PitchMax,
+    }, tags, Config.UseCockpitTags);
 
     // Replaces MyThirdPersonSpectator.Update; returns false to let vanilla run.
     public static bool Tick(MyThirdPersonSpectator spectator)
@@ -213,6 +244,8 @@ internal static class ShipCamera
         var frame = MySession.Static.GameplayFrameCounter;
         var take = controlled != cockpit;
         var snap = take || frame - lastFrame > 1;
+        PollTags(controlled, take, frame);
+        values = Values();
         var plane = PlaneCamera;
         planeShare = CameraTypes.StepShare(planeShare, plane, Dt, snap);
         framing = CameraTypes.Mix(new CameraTypes.Framing { PivotLevel = Config.PivotLevel, ChasePitch = Config.ChasePitch, LookUpFraming = Config.LookUpFraming },
@@ -280,15 +313,15 @@ internal static class ShipCamera
             Look = new Vector2(-pendingLook.X * degrees, -pendingLook.Y * degrees),
             Settings = new CameraRig.Settings
             {
-                PitchMin = Config.PitchMin,
-                PitchMax = Config.PitchMax,
+                PitchMin = values.PitchMin,
+                PitchMax = values.PitchMax,
                 ChasePitch = framing.ChasePitch,
                 ReturnToCenter = Config.ReturnToCenter,
                 Framing = framing.LookUpFraming,
                 FramingBlend = Config.LookUpBlend,
-                LevelOnly = !Config.InvertedView,
-                NoseUpDeg = Config.InvertedNoseUp,
-                NoseDownDeg = Config.InvertedNoseDown,
+                LevelOnly = !values.InvertedView,
+                NoseUpDeg = values.NoseUp,
+                NoseDownDeg = values.NoseDown,
                 Plane = plane,
             },
             Fresh = fresh,
@@ -350,6 +383,57 @@ internal static class ShipCamera
         grid = null;
         groupGrids.Clear();
         attachedGrids.Clear();
+        seatTags.Clear();
+        mainTags.Clear();
+        badKeyNotes.Clear();
+        tags = default;
+    }
+
+    // Reads the tags in use: the seat's when its Custom Data has the section, else those of the
+    // cockpit flying the grid (or its Main Cockpit), so one tagged main cockpit covers the whole
+    // vehicle. Every TagPollTicks and on sitting. The game stores a new string on every edit, so
+    // unchanged text costs one reference check and allocates nothing. Remote control isn't driven,
+    // so it is never read.
+    private static void PollTags(MyCockpit controlled, bool sitting, int frame)
+    {
+        if (!sitting && frame < nextTagPoll)
+            return;
+
+        nextTagPoll = frame + TagPollTicks;
+        if (!Config.UseCockpitTags)
+        {
+            tags = default;
+            tagsFromMain = false;
+            return;
+        }
+
+        var before = tags;
+        var beforeMain = tagsFromMain;
+        Read(seatTags, controlled);
+        tagsFromMain = false;
+        if (!seatTags.Tags.Found && MainCockpit(controlled) is MyCockpit main && main != controlled && !main.Closed)
+        {
+            Read(mainTags, main);
+            tagsFromMain = true;
+        }
+
+        tags = CockpitTags.Choose(seatTags.Tags, tagsFromMain, mainTags.Tags);
+
+        if (CockpitTags.ShowNote(before, beforeMain, tags, tagsFromMain, sitting))
+            MyAPIGateway.Utilities.ShowNotification(CockpitTags.Note(tags, tagsFromMain), NoteMs);
+    }
+
+    // The cockpit flying the seat's grid; with nobody flying it (a passenger alone), the grid's Main
+    // Cockpit, since the game lists only occupied cockpits as flying.
+    private static MyCockpit MainCockpit(MyCockpit seat) =>
+        seat.CubeGrid?.GridSystems?.ControlSystem?.GetShipController()?.ControllableEntity as MyCockpit
+        ?? seat.CubeGrid?.MainCockpit as MyCockpit;
+
+    // Reads one block's tags; on new text with a key not understood, one note per block and text.
+    private static void Read(TagReader reader, MyCockpit block)
+    {
+        if (reader.Read(block.EntityId, block.CustomData) && reader.Tags.BadKey != null && badKeyNotes.ShouldWarn(block.EntityId, reader.Text))
+            MyAPIGateway.Utilities.ShowNotification(CockpitTags.BadKeyNote(reader.Tags.BadKey), NoteMs, MyFontEnum.Red);
     }
 
     private static void Take(MyCockpit controlled)
@@ -357,7 +441,7 @@ internal static class ShipCamera
         cockpit = controlled;
         grid = controlled.CubeGrid;
         nextGroupRefresh = 0;
-        zoom = MathHelper.Clamp(zoom, Config.ZoomMin, Config.ZoomMax);
+        zoom = MathHelper.Clamp(zoom, values.ZoomMin, values.ZoomMax);
     }
 
     // Hands the camera back to vanilla without a jump of its target.
@@ -424,7 +508,7 @@ internal static class ShipCamera
         if (snap)
             lagged = desired;
         else
-            lagged = Vector3D.Lerp(lagged + grid.Physics.LinearVelocity * Dt, desired, CameraMath.Follow(Dt, Config.PositionLag));
+            lagged = Vector3D.Lerp(lagged + grid.Physics.LinearVelocity * Dt, desired, CameraMath.Follow(Dt, values.PositionLag));
 
         // Raise first, then collide: the raise uses the generated terrain height (no dug voxels), so
         // only the cast may have the last word on where the camera can be.

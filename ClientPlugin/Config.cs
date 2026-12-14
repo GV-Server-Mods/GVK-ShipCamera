@@ -20,6 +20,9 @@ public class Config : INotifyPropertyChanged
     private MouseMode mode = MouseMode.FreeLookOnAlt;
     // Owner, 2026-12-13: plane chase, phase 1 of plane mode.
     private CameraType cameraType = CameraType.Rover;
+    // Owner, 2026-12-13: cockpit profiles (CockpitTags). A config saved before this value existed has
+    // none, and XmlSerializer keeps this default: on.
+    private bool useCockpitTags = true;
     private bool cameraRelativeSteering = true;
     // Owner, 2026-12-13: flight-assist compatibility (Steering). A config saved before this value
     // existed has none, and XmlSerializer keeps this default: on, so it loads as "on unless gyro override".
@@ -76,6 +79,13 @@ public class Config : INotifyPropertyChanged
     {
         get => cameraType;
         set => SetField(ref cameraType, value);
+    }
+
+    [Checkbox(label: "Use cockpit tags", description: "On: a cockpit whose Custom Data has a [ShipCamera]\nor [RoverCamera] section sets the camera for it:\nthe camera type, inverted view, nose angles, zoom range\nand look limits. Position lag can only be lowered.\nA seat without one uses the main cockpit's.\nYour mouse mode, keys and steering never change.\nOff: your own settings everywhere")]
+    public bool UseCockpitTags
+    {
+        get => useCockpitTags;
+        set => SetField(ref useCockpitTags, value);
     }
 
     // One dropdown over the two saved values below (MouseModes.SteeringFrom); not saved itself.
@@ -144,14 +154,14 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref groundFloor, value);
     }
 
-    [Slider(-89f, 0f, 1f, label: "Look down limit", description: "How far down you can look.\nLower lets you look further down,\nto nearly straight down at -89°.\n0° stops at level", unit: "°")]
+    [Slider(CockpitTags.LookDownLow, 0f, 1f, label: "Look down limit", description: "How far down you can look.\nLower lets you look further down,\nto nearly straight down at -89°.\n0° stops at level", unit: "°")]
     public float PitchMin
     {
         get => pitchMin;
         set => SetField(ref pitchMin, value);
     }
 
-    [Slider(0f, 89f, 1f, label: "Look up limit", description: "How far up you can look.\nHigher lets you look further up,\nto nearly straight up at 89°.\n0° stops at level", unit: "°")]
+    [Slider(0f, CockpitTags.LookUpHigh, 1f, label: "Look up limit", description: "How far up you can look.\nHigher lets you look further up,\nto nearly straight up at 89°.\n0° stops at level", unit: "°")]
     public float PitchMax
     {
         get => pitchMax;
@@ -172,7 +182,7 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref lookUpFraming, value);
     }
 
-    [Slider(0f, 1f, 0.01f, description: "How long the camera takes to catch up\nwhen your vehicle speeds up, slows or turns.\nHigher gives a looser, floatier follow;\n0 keeps the camera locked to your vehicle.\nWhere the camera looks never lags", unit: "s")]
+    [Slider(0f, CockpitTags.LagMax, 0.01f, description: "How long the camera takes to catch up\nwhen your vehicle speeds up, slows or turns.\nHigher gives a looser, floatier follow;\n0 keeps the camera locked to your vehicle.\nWhere the camera looks never lags", unit: "s")]
     public float PositionLag
     {
         get => positionLag;
@@ -186,14 +196,14 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref ellipseShape, value);
     }
 
-    [Slider(0.5f, 5f, 0.1f, label: "Closest zoom", description: "How close Alt+scroll can zoom in,\nin multiples of your vehicle's size.\nLower lets you zoom in closer", unit: "x")]
+    [Slider(CockpitTags.ZoomMinLow, CockpitTags.ZoomMinHigh, 0.1f, label: "Closest zoom", description: "How close Alt+scroll can zoom in,\nin multiples of your vehicle's size.\nLower lets you zoom in closer", unit: "x")]
     public float ZoomMin
     {
         get => zoomMin;
         set => SetField(ref zoomMin, value);
     }
 
-    [Slider(2f, 20f, 0.5f, label: "Farthest zoom", description: "How far Alt+scroll can zoom out,\nin multiples of your vehicle's size.\nHigher lets you zoom out farther", unit: "x")]
+    [Slider(CockpitTags.ZoomMaxLow, CockpitTags.ZoomMaxHigh, 0.5f, label: "Farthest zoom", description: "How far Alt+scroll can zoom out,\nin multiples of your vehicle's size.\nHigher lets you zoom out farther", unit: "x")]
     public float ZoomMax
     {
         get => zoomMax;
