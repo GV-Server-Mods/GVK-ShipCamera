@@ -104,9 +104,10 @@ public class SettleTests
         }
     }
 
-    // Owner, 2026-12-13: every motion of the turn starts and stops slowly. In a split-S the picture
-    // rolls upright on the share's S-curve (CameraRig.TurnRollDegPerSec): from rest, to its peak, to
-    // rest. Over the turn's first and last twentieth a smoothstep runs under a fifth of its peak; the
+    // Owner, 2026-12-13: every motion of the turn starts and stops slowly, and a split-S turns the
+    // picture upright in about 2.2 seconds. Its half roll is a big turn (CameraRig.BigRollDeg): it
+    // takes CameraRig.BigTurnSeconds on the flat-topped S-curve, from rest to a steady roll and back
+    // to rest. Over the turn's first and last twentieth the roll runs under a quarter of its peak; the
     // old flat cap reached its full 70 degrees a second within four frames.
     [Theory]
     [InlineData(120.0)]
@@ -120,8 +121,10 @@ public class SettleTests
         for (var k = first; k <= full; k++)
             rolls.Add(Roll(run.Views[k - 1], run.Views[k]) / Dt);
 
+        Assert.Equal(CameraRig.BigTurnSeconds / Dt, full - first + 1, 1.0);
+        var steady = 180.0 / (1.0 - (CameraRig.BigEaseIn + CameraRig.BigEaseOut) / 2.0) / CameraRig.BigTurnSeconds;
         var peak = rolls.Max();
-        Assert.InRange(peak, 0.8 * CameraRig.TurnRollDegPerSec, 1.05 * CameraRig.TurnRollDegPerSec);
+        Assert.InRange(peak, 0.9 * steady, 1.05 * steady);
         var ends = (int)(0.05 * rolls.Count);
         Assert.True(rolls.Take(ends).Max() <= 0.25 * peak, $"start {rolls.Take(ends).Max():F0} of {peak:F0}");
         Assert.True(rolls.Skip(rolls.Count - ends).Max() <= 0.25 * peak, $"end {rolls.Skip(rolls.Count - ends).Max():F0} of {peak:F0}");

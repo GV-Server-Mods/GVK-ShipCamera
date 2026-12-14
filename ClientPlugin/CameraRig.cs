@@ -36,12 +36,25 @@ public sealed class CameraRig
     public const double LineWingNoneDeg = 60.0;
     public const double LineFadedTiltDeg = 100.0;
 
-    // The blend's roll of the picture peaks at this speed (degrees a second): a turn with a half roll
-    // to make (a split-S, where the picture turns upright) stretches past ManeuverCutSeconds, about
-    // three seconds for a full half roll. A loop has no roll to make and keeps the one second. Owner,
-    // 2026-12-13: every motion of the turn starts and stops slowly. The stretch keeps the roll on the
-    // share's S-curve; a flat cap at 70 reached its speed in a few frames and stopped as sharply.
+    // The blend's roll of the picture peaks at this speed (degrees a second): a turn with some roll
+    // to make (the turn out of a banked loop) stretches past ManeuverCutSeconds. A loop has no roll
+    // to make and keeps the one second. Owner, 2026-12-13: every motion of the turn starts and stops
+    // slowly. The stretch keeps the roll on the share's S-curve; a flat cap at 70 reached its speed in
+    // a few frames and stopped as sharply.
     public const double TurnRollDegPerSec = 90.0;
+
+    // Owner, 2026-12-13: a split-S took too long to turn the picture upright (three seconds at the
+    // roll's 90 degrees a second). A turn that starts with more than BigRollDeg of roll to make takes
+    // BigTurnSeconds instead, on a flat-topped S-curve (BigShare): the share speeds up over the
+    // turn's first BigEaseIn, runs steady, and slows to a stop over its last BigEaseOut, each ramp a
+    // smoothstep of speed. At the same length it peaks lower than a smoothstep (1.33 times its average
+    // speed, not 1.5). The longer start keeps the roll gentle while the plane is still pulling through
+    // the dive, when the camera's turn adds to the plane's: after the loop view ends the camera turns
+    // no faster than 1.3 times the plane (TransitionTests). 2.3 seconds is the shortest that holds it.
+    public const double BigRollDeg = 100.0;
+    public const float BigTurnSeconds = 2.3f;
+    public const float BigEaseIn = 0.3f;
+    public const float BigEaseOut = 0.2f;
 
     // Owner, 2026-12-13: entering and leaving the loop view, the camera's place round the plane (the
     // pivot's raise and the Look-up framing's drop of the arm) moved within the view's one-second
@@ -109,6 +122,8 @@ public sealed class CameraRig
     // The camera place's way from the level camera's (0) to the ship camera's (1): it follows
     // progress at no more than 1 / PlaceEaseSeconds a second.
     private float place;
+    // The turn under way started with more than BigRollDeg of roll to make.
+    private bool bigTurn;
     // A jump in the place's framing when a turn starts before the place's ease has finished (a camera
     // is re-aimed then): it is carried and fades out over PlaceEaseSeconds, so the place never jumps.
     private float carry;
@@ -139,7 +154,7 @@ public sealed class CameraRig
     public bool Turning => progress > 0f && progress < 1f;
 
     // The ship camera's share of the view on a planet: the INVERTED VIEW label's opacity.
-    public float ShipShare => onPlanet ? Smoothstep(progress) : 0f;
+    public float ShipShare => onPlanet ? Share(progress) : 0f;
 
     // Holding gravity's up, with no cut or loop turn under way: the bank hold works only then.
     public bool Level => onPlanet && !Easing && progress <= 0f;
@@ -225,7 +240,7 @@ public sealed class CameraRig
     {
         if (onPlanet && Turning)
         {
-            var share = Smoothstep(progress);
+            var share = Share(progress);
             return CameraMath.Flatten(Vector3D.TransformNormal(levelTarget, part) * (1f - share) + hull.Forward * share, Up, Heading);
         }
 
@@ -293,8 +308,9 @@ public sealed class CameraRig
             speed = full;
             turn = rest = QuaternionD.Identity;
             twist = sweep = 0.0;
-            // The roll to make, so the turn's length is known from its first frame.
+            // The roll to make, so the turn's length and curve are known from its first frame.
             Blend(hull, 0f);
+            bigTurn = sweep > BigRollDeg;
         }
         else if (progress >= 1f)
         {
@@ -314,6 +330,7 @@ public sealed class CameraRig
             turn = rest = QuaternionD.Identity;
             twist = sweep = 0.0;
             Blend(hull, 1f);
+            bigTurn = sweep > BigRollDeg;
         }
         else if (speed <= 0f)
         {
@@ -322,11 +339,13 @@ public sealed class CameraRig
             speed = MathHelper.Clamp((Maneuver ? full : -full) - speed, -step, step) + speed;
         }
 
-        // The share's smoothstep peaks at 1.5 times its average speed, so the roll peaks at 1.5 * sweep
-        // over the turn's length: the turn stretches to keep that at TurnRollDegPerSec.
-        var stretch = Math.Max(1.0, 1.5 * sweep * CameraMath.ManeuverCutSeconds / TurnRollDegPerSec);
+        // A big turn takes BigTurnSeconds. Otherwise the share's smoothstep peaks at 1.5 times its
+        // average speed, so the roll peaks at 1.5 * sweep over the turn's length: the turn stretches to
+        // keep that at TurnRollDegPerSec.
+        var stretch = bigTurn ? BigTurnSeconds / CameraMath.ManeuverCutSeconds
+            : Math.Max(1.0, 1.5 * sweep * CameraMath.ManeuverCutSeconds / TurnRollDegPerSec);
         progress = MathHelper.Clamp(progress + speed / (float)stretch * dt, 0f, 1f);
-        var share = Smoothstep(progress);
+        var share = Share(progress);
 
         // The level camera's targets stay frozen until the turn in has finished; on the way out it
         // follows the hull again.
@@ -521,6 +540,23 @@ public sealed class CameraRig
             PitchOffset = pitch - chasePitch;
         }
     }
+
+    // The ship camera's share of the view at the turn's progress.
+    private float Share(float t) => bigTurn ? BigShare(t) : Smoothstep(t);
+
+    private static float BigShare(float t)
+    {
+        t = MathHelper.Clamp(t, 0f, 1f);
+        var top = 1f / (1f - (BigEaseIn + BigEaseOut) / 2f);
+        if (t < BigEaseIn)
+            return top * BigEaseIn * Ramp(t / BigEaseIn);
+        if (t > 1f - BigEaseOut)
+            return 1f - top * BigEaseOut * Ramp((1f - t) / BigEaseOut);
+        return top * (t - BigEaseIn / 2f);
+    }
+
+    // The way covered while the speed rises by a smoothstep: its integral from 0 to x.
+    private static float Ramp(float x) => x * x * x * (1f - x / 2f);
 
     private static float Smoothstep(float t)
     {

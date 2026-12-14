@@ -165,8 +165,9 @@ public class TransitionTests
     // The simulation's peaks on 2026-12-13 (the camera's largest one-frame change of spin, its
     // largest sideways spin against the plane, its top speed), per flight, pull and look limits
     // (down/up). The tests allow PeakMargin above each, plus one degree a second. Before the split-S
-    // roll followed an S-curve (CameraRig.TurnRollDegPerSec), a split-S changed spin by up to 22 in a
-    // frame and spun sideways at up to 70 (98 rolled 165); now 3 to 17, and 90 (127).
+    // roll followed an S-curve, a split-S changed spin by up to 22 in a
+    // frame and spun sideways at up to 70 (98 rolled 165). Its half roll now takes
+    // CameraRig.BigTurnSeconds on a flat-topped S-curve: 7 to 17, and 104 (96).
     private const double PeakMargin = 0.1;
 
     internal static readonly Peak[] Peaks =
@@ -195,18 +196,18 @@ public class TransitionTests
         new Peak("dive banked 10", 120, -60f, 45f, 8.8, 13.9, 124),
         new Peak("dive banked 10", 120, -60f, 20f, 8.8, 13.9, 124),
         new Peak("dive banked 10", 120, -20f, 20f, 10.0, 16.9, 118),
-        new Peak("split-S", 120, -60f, 85f, 8.7, 86.6, 111),
-        new Peak("split-S", 120, -30f, 85f, 6.3, 89.9, 113),
-        new Peak("split-S", 120, -20f, 85f, 3.0, 90.3, 116),
-        new Peak("split-S", 120, -60f, 45f, 8.7, 86.6, 111),
-        new Peak("split-S", 120, -60f, 20f, 8.7, 86.6, 111),
-        new Peak("split-S", 120, -20f, 20f, 3.0, 90.3, 116),
-        new Peak("split-S rolled 165", 120, -60f, 85f, 11.8, 86.1, 120),
-        new Peak("split-S rolled 165", 120, -30f, 85f, 11.5, 110.5, 135),
-        new Peak("split-S rolled 165", 120, -20f, 85f, 11.6, 127.2, 148),
-        new Peak("split-S rolled 165", 120, -60f, 45f, 11.8, 86.1, 120),
-        new Peak("split-S rolled 165", 120, -60f, 20f, 11.8, 86.1, 120),
-        new Peak("split-S rolled 165", 120, -20f, 20f, 11.6, 127.2, 148),
+        new Peak("split-S", 120, -60f, 85f, 8.7, 103.5, 139),
+        new Peak("split-S", 120, -30f, 85f, 7.1, 104.3, 149),
+        new Peak("split-S", 120, -20f, 85f, 7.3, 104.3, 155),
+        new Peak("split-S", 120, -60f, 45f, 8.7, 103.5, 139),
+        new Peak("split-S", 120, -60f, 20f, 8.7, 103.5, 139),
+        new Peak("split-S", 120, -20f, 20f, 7.3, 104.3, 155),
+        new Peak("split-S rolled 165", 120, -60f, 85f, 12.6, 85.9, 123),
+        new Peak("split-S rolled 165", 120, -30f, 85f, 12.0, 92.6, 122),
+        new Peak("split-S rolled 165", 120, -20f, 85f, 12.0, 95.6, 123),
+        new Peak("split-S rolled 165", 120, -60f, 45f, 12.6, 85.9, 123),
+        new Peak("split-S rolled 165", 120, -60f, 20f, 12.6, 85.9, 123),
+        new Peak("split-S rolled 165", 120, -20f, 20f, 12.0, 95.6, 123),
         new Peak("loop", 180, -60f, 85f, 13.0, 0.0, 265),
         new Peak("loop", 180, -30f, 85f, 13.9, 0.0, 274),
         new Peak("loop", 180, -20f, 85f, 14.5, 0.0, 281),
@@ -231,18 +232,18 @@ public class TransitionTests
         new Peak("dive banked 10", 180, -60f, 45f, 12.2, 18.0, 148),
         new Peak("dive banked 10", 180, -60f, 20f, 12.2, 18.0, 148),
         new Peak("dive banked 10", 180, -20f, 20f, 13.0, 20.9, 99),
-        new Peak("split-S", 180, -60f, 85f, 10.5, 86.5, 142),
-        new Peak("split-S", 180, -30f, 85f, 6.3, 89.9, 113),
-        new Peak("split-S", 180, -20f, 85f, 3.0, 90.4, 116),
-        new Peak("split-S", 180, -60f, 45f, 10.5, 86.5, 142),
-        new Peak("split-S", 180, -60f, 20f, 10.5, 86.5, 142),
-        new Peak("split-S", 180, -20f, 20f, 3.0, 90.4, 116),
-        new Peak("split-S rolled 165", 180, -60f, 85f, 16.5, 84.7, 148),
-        new Peak("split-S rolled 165", 180, -30f, 85f, 14.4, 110.0, 127),
-        new Peak("split-S rolled 165", 180, -20f, 85f, 14.5, 126.6, 142),
-        new Peak("split-S rolled 165", 180, -60f, 45f, 16.5, 84.7, 148),
-        new Peak("split-S rolled 165", 180, -60f, 20f, 16.5, 84.7, 148),
-        new Peak("split-S rolled 165", 180, -20f, 20f, 14.5, 126.6, 142),
+        new Peak("split-S", 180, -60f, 85f, 10.5, 104.2, 142),
+        new Peak("split-S", 180, -30f, 85f, 7.1, 104.3, 138),
+        new Peak("split-S", 180, -20f, 85f, 7.3, 104.3, 143),
+        new Peak("split-S", 180, -60f, 45f, 10.5, 104.2, 142),
+        new Peak("split-S", 180, -60f, 20f, 10.5, 104.2, 142),
+        new Peak("split-S", 180, -20f, 20f, 7.3, 104.3, 143),
+        new Peak("split-S rolled 165", 180, -60f, 85f, 17.2, 87.2, 148),
+        new Peak("split-S rolled 165", 180, -30f, 85f, 14.9, 91.1, 112),
+        new Peak("split-S rolled 165", 180, -20f, 85f, 14.8, 91.9, 110),
+        new Peak("split-S rolled 165", 180, -60f, 45f, 17.2, 87.2, 148),
+        new Peak("split-S rolled 165", 180, -60f, 20f, 17.2, 87.2, 148),
+        new Peak("split-S rolled 165", 180, -20f, 20f, 14.8, 91.9, 110),
     };
 
     public static IEnumerable<object[]> AllPeaks() => Peaks.Select(p => new object[] { p });
