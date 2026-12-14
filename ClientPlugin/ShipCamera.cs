@@ -75,6 +75,8 @@ internal static class ShipCamera
     private static Vector3D up;
     private static float pitch;
     private static double ownRadius;
+    // The measured shape, smoothed (CameraMath.SmoothShape) so wheel chatter doesn't shake the camera.
+    private static CameraMath.Smoothed shapeSize, shapeHeight, shapeHalfLength, shapeHalfWidth;
     private static bool underground;
     private static CameraMath.UpLatch upLatch;
     private static float zoom = StartZoom;
@@ -214,14 +216,15 @@ internal static class ShipCamera
         up = rig.Up;
         pitch = rig.Pitch;
 
-        // A split or merge moves the cockpit to another grid.
-        if (grid != controlled.CubeGrid)
+        // A split or merge moves the cockpit to another grid, and its shape starts afresh.
+        var regroup = grid != controlled.CubeGrid;
+        if (regroup)
         {
             grid = controlled.CubeGrid;
             nextGroupRefresh = 0;
         }
 
-        Place(spectator, up, snap);
+        Place(spectator, up, snap, snap || regroup);
         return true;
     }
 
@@ -377,12 +380,17 @@ internal static class ShipCamera
         MyAPIGateway.Utilities.ShowNotification(flying ? "Rover Camera: " + label : "Rover Camera: passenger seat, " + label, 1500);
     }
 
-    private static void Place(MyThirdPersonSpectator spectator, Vector3D up, bool snap)
+    private static void Place(MyThirdPersonSpectator spectator, Vector3D up, bool snap, bool newShape)
     {
         var hull = cockpit.WorldMatrix;
         var lengthAxis = CameraMath.Flatten(hull.Forward, up, -hull.Up);
         var widthAxis = Vector3D.Cross(lengthAxis, up);
         Measure(hull, out var centerOfMass, out var height, out var size, out var halfLength, out var halfWidth);
+        // Numbers in the vehicle's own axes: smoothing them adds no lag to following it.
+        height = CameraMath.SmoothShape(ref shapeHeight, height, Dt, newShape);
+        size = CameraMath.SmoothShape(ref shapeSize, size, Dt, newShape);
+        halfLength = CameraMath.SmoothShape(ref shapeHalfLength, halfLength, Dt, newShape);
+        halfWidth = CameraMath.SmoothShape(ref shapeHalfWidth, halfWidth, Dt, newShape);
         // Raised along the rig's pivot up, which eases between ups apart from the view (CameraRig.PlaceEaseSeconds).
         var pivotUp = rig.PivotUp;
         var top = Vector3D.Dot(centerOfMass, pivotUp) + height;

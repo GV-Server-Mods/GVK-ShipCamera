@@ -407,6 +407,42 @@ public static class CameraMath
         return view;
     }
 
+    // Owner, 2026-12-13: a rover shook in and out under hard acceleration with Position lag 0. Each
+    // wheel is its own grid, a corner wheel usually sets the measured size, and the camera distance is
+    // size times zoom, so wheel chatter went straight into the distance. The measured shape (size,
+    // roof height, half length and half width, all in the vehicle's own axes) is now smoothed: a
+    // critically damped follow, so a real change of shape (a turret swinging, a rotor docking) eases in
+    // over about half a second and a 10 Hz wobble is cut to under a hundredth. It smooths numbers, not
+    // the camera's place, so the camera still follows the vehicle without lag.
+    public const float ShapeSmoothSeconds = 0.35f;
+
+    public struct Smoothed
+    {
+        public double Value;
+        public double Rate;
+    }
+
+    // One step of the shape smoothing toward measured (the common SmoothDamp form, Game Programming Gems 4,
+    // stable at any frame time); snap jumps straight to it. A steady measure gives back exactly that measure.
+    public static double SmoothShape(ref Smoothed shape, double measured, float dt, bool snap)
+    {
+        if (snap || dt <= 0f)
+        {
+            shape.Value = measured;
+            shape.Rate = 0.0;
+            return measured;
+        }
+
+        var omega = 2.0 / ShapeSmoothSeconds;
+        var x = omega * dt;
+        var decay = 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x);
+        var gap = shape.Value - measured;
+        var push = (shape.Rate + omega * gap) * dt;
+        shape.Rate = (shape.Rate - omega * push) * decay;
+        shape.Value = measured + (gap + push) * decay;
+        return shape.Value;
+    }
+
     // Fraction of the remaining distance to close this frame for a lag time constant.
     public static float Follow(float dt, float lagSeconds) =>
         lagSeconds <= 0f ? 1f : 1f - (float)Math.Exp(-dt / lagSeconds);
