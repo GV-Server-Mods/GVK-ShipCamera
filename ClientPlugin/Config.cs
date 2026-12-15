@@ -257,14 +257,14 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref planeChasePitch, value);
     }
 
-    [Slider(0f, CameraTypes.RollLagMax, 0.05f, label: "Plane: roll lag", description: "Plane camera. How late the camera banks after your plane.\nHigher lets the picture roll in softly behind a snap roll;\n0 banks with the plane at once.\nThe camera never falls more than about 45° behind", unit: "s")]
+    [Slider(0f, CameraTypes.RollLagMax, 0.05f, label: "Plane: roll lag", description: "Plane camera. How late the camera banks after your plane.\nHigher lets the picture roll in softly behind a snap roll;\n0 banks with the plane at once.\nThe camera never falls more than about 45° behind.\nWhile the plane rolls, the view is briefly tilted from it,\nso a pull-up then looks tilted too (up to 17° at 0.2 s)", unit: "s")]
     public float PlaneRollLag
     {
         get => planeRollLag;
         set => SetField(ref planeRollLag, value);
     }
 
-    [Slider(0f, CameraTypes.BankShareMax, 5f, label: "Plane: bank share", description: "Plane camera, on planets. How much of your plane's bank\nthe camera copies; lower is calmer.\n100% banks fully with the plane; 0% keeps the horizon level.\nIt banks fully when you fly near straight up or down\nor upside down, so loops never flip", unit: "%")]
+    [Slider(0f, CameraTypes.BankShareMax, 5f, label: "Plane: bank share", description: "Plane camera, on planets. How much of your plane's bank\nthe camera copies; lower is calmer.\n100% banks fully with the plane; 0% keeps the horizon level.\nBelow 100% the view banks less than the plane, so a pull-up\nlooks tilted into the turn by the bank left out\n(15° in a 60° bank at 75%); the controls still steer\nthe plane's own axes.\nIt banks fully when you fly near straight up or down\nor upside down, so loops never flip", unit: "%")]
     public float PlaneBankShare
     {
         get => planeBankShare;

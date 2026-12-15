@@ -131,7 +131,7 @@ public class CockpitTagRollTests
     public void TheButtonWritesBothKeys()
     {
         Assert.Equal(CockpitTags.WriteResult.Written, CockpitTags.Write("", Player, out var text));
-        Assert.EndsWith("look=-60,85\nrolllag=0.2\nbank=75\n", text);
+        Assert.EndsWith("look=-60,85\nrolllag=0.2\nbank=100\n", text);
         var values = Player;
         values.RollLag = 0.45f;
         values.BankShare = 37.5f;
@@ -141,7 +141,7 @@ public class CockpitTagRollTests
 
     [Fact]
     public void TheClipboardHasBothKeys() =>
-        Assert.EndsWith("look=-60,85\r\nrolllag=0.2\r\nbank=75\r\n", CockpitTags.ClipboardText(Player));
+        Assert.EndsWith("look=-60,85\r\nrolllag=0.2\r\nbank=100\r\n", CockpitTags.ClipboardText(Player));
 
     // What it writes reads back as the player's settings, at the sliders' ends and between.
     [Theory]
@@ -184,7 +184,7 @@ public class CockpitTagRollTests
         Assert.Equal((Player.RollLag, Player.BankShare), (applied.RollLag, applied.BankShare));
 
         Assert.Equal(CockpitTags.WriteResult.Written, CockpitTags.Write(OlderSection, Player, out var text));
-        Assert.Equal(OlderSection + "rolllag=0.2\nbank=75\n", text);
+        Assert.Equal(OlderSection + "rolllag=0.2\nbank=100\n", text);
         Assert.Equal(CockpitTags.WriteResult.Unchanged, CockpitTags.Write(text, Player, out _));
     }
 
@@ -192,8 +192,8 @@ public class CockpitTagRollTests
     [Fact]
     public void AHandWrittenSectionGetsTheMissingKey()
     {
-        var before = OlderSection + "bank=75\n";
+        var before = OlderSection + "bank=100\n";
         Assert.Equal(CockpitTags.WriteResult.Written, CockpitTags.Write(before, Player, out var text));
-        Assert.Equal(OlderSection + "rolllag=0.2\nbank=75\n", text);
+        Assert.Equal(OlderSection + "rolllag=0.2\nbank=100\n", text);
     }
 }

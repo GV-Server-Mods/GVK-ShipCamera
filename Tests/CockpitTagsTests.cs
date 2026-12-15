@@ -34,7 +34,7 @@ public class CockpitTagsTests
         PitchMin = -60f,
         PitchMax = 85f,
         RollLag = 0.2f,
-        BankShare = 75f,
+        BankShare = 100f,
     };
 
     private const string Example = "[ShipCamera]\r\nprofile=plane\r\ninverted=off\r\nnoseup=70\r\nnosedown=65\r\nzoom=2-6\r\nlag=0.1\r\nlook=-45,80\r\n";
@@ -332,7 +332,7 @@ public class CockpitTagsTests
         Assert.Equal(new CameraValues
         {
             Type = CameraType.Plane, InvertedView = false, NoseUp = 70f, NoseDown = 65f, ZoomMin = 2f, ZoomMax = 6f,
-            PositionLag = 0f, PitchMin = -45f, PitchMax = 80f, RollLag = 0.2f, BankShare = 75f,
+            PositionLag = 0f, PitchMin = -45f, PitchMax = 80f, RollLag = 0.2f, BankShare = 100f,
         }, applied);
     }
 

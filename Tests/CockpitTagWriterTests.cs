@@ -23,7 +23,7 @@ public class CockpitTagWriterTests
         PitchMin = -60f,
         PitchMax = 85f,
         RollLag = 0.2f,
-        BankShare = 75f,
+        BankShare = 100f,
     };
 
     private static readonly CameraValues Plane = new CameraValues
@@ -41,7 +41,7 @@ public class CockpitTagWriterTests
         BankShare = 40f,
     };
 
-    private const string DefaultsBody = "profile=rover\ninverted=on\nnoseup=75\nnosedown=60\nzoom=1.5-8\nlag=0\nlook=-60,85\nrolllag=0.2\nbank=75\n";
+    private const string DefaultsBody = "profile=rover\ninverted=on\nnoseup=75\nnosedown=60\nzoom=1.5-8\nlag=0\nlook=-60,85\nrolllag=0.2\nbank=100\n";
 
     private static string Written(string current, CameraValues values)
     {
@@ -211,7 +211,7 @@ public class CockpitTagWriterTests
     [Fact]
     public void EqualSettingsLeaveTheTextAlone()
     {
-        var mine = "[ShipCamera] \n; my rover\nLAG = 0\nprofile=Rover\ninverted=1\nnoseup=75.0\nnosedown=60\nzoom = 1.5 - 8\nlook=-60, 85\nRollLag=0.20\nBANK = 75%\n";
+        var mine = "[ShipCamera] \n; my rover\nLAG = 0\nprofile=Rover\ninverted=1\nnoseup=75.0\nnosedown=60\nzoom = 1.5 - 8\nlook=-60, 85\nRollLag=0.20\nBANK = 100%\n";
         Assert.Equal(CockpitTags.WriteResult.Unchanged, CockpitTags.Write(mine, Player, out var text));
         Assert.Same(mine, text);
     }

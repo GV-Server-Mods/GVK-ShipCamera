@@ -30,8 +30,8 @@ The cockpit stays the game's camera controller, so WeaponCore's reticle, click-t
 
 Two settings calm the plane camera's roll; they change only the picture, never where the camera looks or how the mouse steers.
 
-- **Plane: roll lag** (0.2 s): how late the camera banks after the plane. A steady roll leaves the picture that many seconds behind, and it settles without swinging past the plane (within a degree 0.23 s after a roll stops at 0.2 s, 1.1 s at 0.6 s). It never falls more than about 45° behind: a fast roll stiffens the follow. 0 banks with the plane at once.
-- **Plane: bank share** (75%): how much of the plane's bank, measured against the horizon, the camera copies; lower is calmer. At 75% a 60° turn shows 45° on screen; 0% keeps the horizon level. It works on planets only: in space there is no horizon, so the camera copies the whole bank. It fades to the whole bank as the view nears straight up or down (from 45° to 80° above or below the horizon) and as the plane rolls from 45° of bank to upside down, so loops, split-Ss, knife edges and climbs never flip. Through that fade the picture rolls faster than the plane: up to 1.35 times at 75%, 1.7 at 50% and 2.2 at 0%.
+- **Plane: roll lag** (0.2 s): how late the camera banks after the plane. A steady roll leaves the picture that many seconds behind, and it settles without swinging past the plane (within a degree 0.23 s after a roll stops at 0.2 s, 1.1 s at 0.6 s). It never falls more than about 45° behind: a fast roll stiffens the follow. 0 banks with the plane at once. While the plane rolls, the picture is briefly tilted from it, so a pull-up made then looks tilted too: up to 17° at 0.2 s.
+- **Plane: bank share** (100%): how much of the plane's bank, measured against the horizon, the camera copies; lower is calmer. At 75% a 60° turn shows 45° on screen; 0% keeps the horizon level. Below 100% the picture banks less than the plane, so a pull-up looks tilted into the turn by the bank left out (15° in a 60° bank at 75%): the mouse and keys still steer the plane's own axes, so pulling up turns the nose toward the plane's own up. It works on planets only: in space there is no horizon, so the camera copies the whole bank. It fades to the whole bank as the view nears straight up or down (from 45° to 80° above or below the horizon) and as the plane rolls from 45° of bank to upside down, so loops, split-Ss, knife edges and climbs never flip. Through that fade the picture rolls faster than the plane: up to 1.35 times at 75%, 1.7 at 50% and 2.2 at 0%.
 
 Roll lag 0 and bank share 100% are the plane camera without them. A change of either eases over about a second.
 
@@ -133,7 +133,7 @@ Pivot level, Look-up framing, Chase angle and the Inverted view settings apply t
 | Plane: pivot level | 25% | the plane sits lower on screen; 100% is the roof, 150% half its height above it | the plane is centred; 0% is the centre of mass |
 | Plane: chase angle | -7° | camera level with the flight line, where the plane hides the way ahead; above 0° it looks up | camera higher, looking down on the plane |
 | Plane: roll lag | 0.2 s | the picture banks in later and softer after a roll, to 0.6 s | banks with the plane sooner; 0 is at once |
-| Plane: bank share | 75% | the picture banks more with the plane; 100% is the whole bank | calmer, the horizon nearer level; 0% keeps it level |
+| Plane: bank share | 100% | the picture banks more with the plane; 100% is the whole bank | calmer, the horizon nearer level, but a pull-up looks tilted into the turn; 0% keeps it level |
 
 ## Build
 

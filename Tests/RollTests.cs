@@ -425,7 +425,8 @@ public class RollTests
         Assert.True(MostPictureChange(run) <= run.PlaneChange() + 15.0, $"{MostPictureChange(run):F1}");
     }
 
-    // Switching Camera type at the default roll lag and bank share still eases with no flip
+    // Switching Camera type at the default roll lag and bank share 75% (the default before
+    // 2026-12-14, a calmer bank than the default 100%) still eases with no flip
     // (PlaneTests.SwitchingTypeEasesWithoutAFlip, read on the picture).
     [Theory]
     [MemberData(nameof(Names))]
@@ -478,7 +479,7 @@ public class RollTests
             input.Settings.Framing = framing.LookUpFraming;
             input.Settings.FramingBlend = 30f;
             input.Settings.RollLag = CameraTypes.RollLagDefault;
-            input.Settings.CalmBank = CameraTypes.CalmBank(CameraTypes.BankShareDefault);
+            input.Settings.CalmBank = CameraTypes.CalmBank(75f);
             return input;
         });
     }
@@ -486,10 +487,10 @@ public class RollTests
     // ---- Settings ----
 
     [Fact]
-    public void TheDefaultsAreAFifthOfASecondAndThreeQuarters()
+    public void TheDefaultsAreAFifthOfASecondAndTheWholeBank()
     {
         Assert.Equal((0.2f, 0.6f), (CameraTypes.RollLagDefault, CameraTypes.RollLagMax));
-        Assert.Equal((75f, 100f), (CameraTypes.BankShareDefault, CameraTypes.BankShareMax));
+        Assert.Equal((100f, 100f), (CameraTypes.BankShareDefault, CameraTypes.BankShareMax));
         Assert.Equal((CameraTypes.RollLagMax, CameraTypes.BankShareMax), (CockpitTags.RollLagMax, CockpitTags.BankShareMax));
     }
 
