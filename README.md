@@ -36,7 +36,7 @@ Two settings calm the plane camera's roll. They change only how the picture roll
 
 Roll lag 0 and bank share 100% are the plane camera without them. A change of either eases over about a second.
 
-**Plane: speed pull-back** (0%, off): at speed the camera sits farther back, so the plane and the way ahead stay in view. The setting is how much farther at the world's top speed for the grid's size (the server's small or large ship speed limit, 100 m/s in an unmodded world), as a share of the camera's distance: at 50% a camera 24 m back sits 36 m back at top speed, at 100% 48 m. Nothing happens below a quarter of the top speed; from there it grows on an S-curve to the full share at top speed (at half the top speed: 27 m at 50%, 30 m at 100%). Speed is measured in the world's frame, which on a planet is the planet's. The distance eases toward its target over a second or two (63% of a sudden change in 1.1 s, 90% in 1.9 s), so a boost or a stall never jerks the camera. It adds to the zoom and can go past **Farthest zoom**, up to twice the zoom's distance and never past 200 m. The ground floor and the collision cast work at the larger distance. Only the distance changes: where the camera looks, the aim and the steering are the same. It works in the plane camera only.
+**Plane: speed pull-back** (0%, off): at speed the camera sits farther back, so the plane and the way ahead stay in view. The setting is how much farther at the world's top speed for the grid's size (the server's small or large ship speed limit, 100 m/s in an unmodded world), as a share of the camera's distance, from 0 to 50%: at top speed a camera 24 m back sits 30 m back at 25% and 36 m back at 50%. Nothing happens below a quarter of the top speed; from there it grows on an S-curve to the full share at top speed (at half the top speed: 25.6 m at 25%, 27.1 m at 50%). Speed is measured in the world's frame, which on a planet is the planet's. The distance eases toward its target over a second or two (63% of a sudden change in 1.1 s, 90% in 1.9 s), so a boost or a stall never jerks the camera. It adds to the zoom and can go past **Farthest zoom**, but never past 1.5 times the zoom's distance, and the pull-back never takes the camera past 120 m. The ground floor and the collision cast work at the larger distance. Only the distance changes: where the camera looks, the aim and the steering are the same. It works in the plane camera only.
 
 Switching the type while seated eases: the view turns between the level camera and the ship camera as it does for a loop (one second, a little longer with a big roll to make), and the pivot and chase angle ease over the same second. Nothing flips. Switched to Plane during a loop, the INVERTED VIEW label fades out over a second.
 
@@ -73,7 +73,7 @@ pullback=25
 | `look` | down,up, such as `-45,80` | Look down limit (-89 to 0) and Look up limit (0 to 89) |
 | `rolllag` | seconds, 0 to 0.6 | Plane: roll lag, but only lower than the player's own |
 | `bank` | percent, 0 to 100 (`50` or `50%`) | Plane: bank share, but only lower than the player's own |
-| `pullback` | percent, 0 to 100 (`30` or `30%`) | Plane: speed pull-back, but only lower than the player's own |
+| `pullback` | percent, 0 to 50 (`30` or `30%`) | Plane: speed pull-back, but only lower than the player's own |
 
 - The header names the two profiles you can type. Section name, keys and words such as `plane` and `on` are read in any capital letters (`[ROVER/PLANE CAMERA]`, `Profile=PLANE`, `Inverted=On`), and spaces around the slash are fine. The older names `[ShipCamera]` and `[RoverCamera]` still work.
 - The section sits beside other sections, such as a programmable block script's; only this one is read, up to the next `[section]` or a `---` line. Lines starting with `;` are comments; `#` works too, but a script that reads the whole Custom Data with the game's INI reader stops at a `#` line, so use `;`.
@@ -139,7 +139,7 @@ Pivot level, Look-up framing, Chase angle and the Inverted view settings apply t
 | Plane: chase angle | -7° | camera level with the flight line, where the plane hides the way ahead; above 0° it looks up | camera higher, looking down on the plane |
 | Plane: roll lag | 0.2 s | the picture banks in later and softer after a roll, to 0.6 s | banks with the plane sooner; 0 is at once |
 | Plane: bank share | 100% | the picture banks more with the plane; 100% is the whole bank (keep it there with a flight assist script) | calmer, the horizon nearer level, and a pull-up climbs more than it turns; 0% keeps it level |
-| Plane: speed pull-back | 0% (off) | the camera sits farther back at speed: 100% is twice as far at top speed | nearer at speed; 0% is off |
+| Plane: speed pull-back | 0% (off) | the camera sits farther back at speed: 50% (the most) is 1.5 times as far at top speed | nearer at speed; 0% is off |
 
 ## Build
 

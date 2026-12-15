@@ -36,8 +36,9 @@ public class CockpitTagPullBackTests
     [InlineData("PullBack=30%", 30f)]
     [InlineData("PULLBACK = 12.5 %", 12.5f)]
     [InlineData("pullback=0", 0f)]
-    [InlineData("pullback=100", 100f)]
-    [InlineData("pullback=250", 100f)]
+    [InlineData("pullback=50", 50f)]
+    [InlineData("pullback=100", 50f)]
+    [InlineData("pullback=250", 50f)]
     [InlineData("pullback=-10", 0f)]
     [InlineData("pullback=40 ; calmer", 40f)]
     public void PullBackReads(string line, float expected)
@@ -67,7 +68,8 @@ public class CockpitTagPullBackTests
     [InlineData(50f, "pullback=0", 0f)]
     [InlineData(50f, "pullback=100", 50f)]
     [InlineData(0f, "pullback=60", 0f)]
-    [InlineData(100f, "pullback=80", 80f)]
+    [InlineData(25f, "pullback=40", 25f)]
+    [InlineData(50f, "pullback=30%", 30f)]
     public void PullBackIsLoweredNeverRaised(float player, string line, float expected)
     {
         var values = Player;
@@ -101,8 +103,27 @@ public class CockpitTagPullBackTests
 
     public static IEnumerable<object[]> Values()
     {
-        foreach (var value in new[] { 0f, 5f, 25f, 37.5f, 50f, 100f })
+        foreach (var value in new[] { 0f, 5f, 25f, 37.5f, 50f })
             yield return new object[] { value };
+    }
+
+    // Owner, 2026-12-14: the slider tops out at 50%. A section written when it went to 100 still
+    // reads, kept to 50, still lower only; the button writes the player's own (at most 50) number.
+    [Fact]
+    public void AnOlderHigherNumberReadsAsFifty()
+    {
+        var older = OlderSection + "pullback=100\n";
+        var tags = CockpitTags.Parse(older);
+        Assert.Null(tags.BadKey);
+        Assert.Equal((true, 50f), (tags.HasPullBack, tags.PullBack));
+        Assert.Equal(50f, CockpitTags.Apply(Player, tags, true).PullBack);
+        var lower = Player;
+        lower.PullBack = 25f;
+        Assert.Equal(25f, CockpitTags.Apply(lower, tags, true).PullBack);
+
+        Assert.Equal(CockpitTags.WriteResult.Written, CockpitTags.Write(older, lower, out var text));
+        Assert.Equal(OlderSection + "pullback=25\n", text);
+        Assert.EndsWith("pullback=50\r\n", CockpitTags.ClipboardText(Player));
     }
 
     // A section written before the key existed reads (the player's own pull-back applies) and the

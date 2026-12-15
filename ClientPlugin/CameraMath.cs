@@ -495,11 +495,15 @@ public static class CameraMath
     // camera's distance, at the world's top speed for the grid's size (MyGridPhysics: the
     // environment's SmallShipMaxSpeed or LargeShipMaxSpeed). Nothing below PullBackStartShare of that
     // speed, a smoothstep from there to the top speed. The share then follows with a critically
-    // damped follow over PullBackSeconds (63% of a sudden change in 1.1 s, 90% in 1.9 s), so a boost or a stall never snaps the camera. Distance only: the view's direction, and so
-    // the aim and the steering, never change.
+    // damped follow over PullBackSeconds (63% of a sudden change in 1.1 s, 90% in 1.9 s), so a boost
+    // or a stall never snaps the camera. Distance only: the view's direction, and so the aim and the
+    // steering, never change. Owner, 2026-12-14, after flying it: twice the zoom's distance was
+    // excessive, so the setting tops out at 50% (1.5 times the zoom's distance) and the pull-back
+    // never takes the camera past PullBackMaxMetres.
     public const float PullBackStartShare = 0.25f;
     public const float PullBackSeconds = 1f;
-    public const float PullBackMax = 100f;
+    public const float PullBackMax = 50f;
+    public const double PullBackMaxMetres = 120.0;
     // When the world's top speed can't be read: the game's default for both grid sizes.
     public const float PullBackFallbackSpeed = 100f;
 
@@ -545,10 +549,10 @@ public static class CameraMath
         return share.Value;
     }
 
-    // The camera's distance with the pull-back share added, up to maxDistance (never below the
-    // distance without it). Without a share it is the distance, exactly.
+    // The camera's distance with the pull-back share added (at most PullBackMax percent), up to
+    // maxDistance (never below the distance without it). Without a share it is the distance, exactly.
     public static double PulledBack(double distance, double share, double maxDistance) =>
-        share > 0.0 ? Math.Min(distance * (1.0 + share), Math.Max(distance, maxDistance)) : distance;
+        share > 0.0 ? Math.Min(distance * (1.0 + Math.Min(share, PullBackMax / 100.0)), Math.Max(distance, maxDistance)) : distance;
 
     // Scroll up zooms in. The zoom is a multiple of the grid size.
     public static float Zoom(float zoom, int wheelDelta, float min, float max)

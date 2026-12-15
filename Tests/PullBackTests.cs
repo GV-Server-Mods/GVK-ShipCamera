@@ -21,8 +21,8 @@ public class PullBackTests
     private const double Base = 24.0;
     private const double Top = 100.0;
     private const float Floor = 2.5f;
-    // ShipCamera.MaxDistance.
-    private const double MaxDistance = 200.0;
+    // The pull-back's metre cap (ShipCamera passes CameraMath.PullBackMaxMetres).
+    private const double MaxDistance = CameraMath.PullBackMaxMetres;
     private const float Blend = 30f;
     private const double PlanetRadius = 60000.0;
 
@@ -37,7 +37,7 @@ public class PullBackTests
 
     public PullBackTests(ITestOutputHelper output) => this.output = output;
 
-    private static readonly float[] Settings = { 0f, 25f, 50f, 100f };
+    private static readonly float[] Settings = { 0f, 10f, 25f, 50f };
 
     internal sealed class Pass
     {
@@ -152,20 +152,21 @@ public class PullBackTests
     [InlineData(250.0, 1.0)]
     public void TheShareFollowsTheSpeedsSCurve(double speed, double expected)
     {
-        Assert.InRange(CameraMath.PullBackTarget(speed, Top, 100f), expected - 1e-9, expected + 1e-9);
+        // expected is the S-curve, 0 to 1: the share is it times the setting.
         Assert.InRange(CameraMath.PullBackTarget(speed, Top, 50f), expected / 2.0 - 1e-9, expected / 2.0 + 1e-9);
+        Assert.InRange(CameraMath.PullBackTarget(speed, Top, 25f), expected / 4.0 - 1e-9, expected / 4.0 + 1e-9);
         // A faster world (a speed mod) moves the whole curve.
-        Assert.InRange(CameraMath.PullBackTarget(speed * 3.0, Top * 3.0, 100f), expected - 1e-9, expected + 1e-9);
+        Assert.InRange(CameraMath.PullBackTarget(speed * 3.0, Top * 3.0, 50f), expected / 2.0 - 1e-9, expected / 2.0 + 1e-9);
     }
 
     [Fact]
     public void NothingBelowTheStartAndNothingAtZero()
     {
         for (var speed = 0.0; speed <= Top * CameraMath.PullBackStartShare; speed += 0.5)
-            Assert.Equal(0.0, CameraMath.PullBackTarget(speed, Top, 100f));
+            Assert.Equal(0.0, CameraMath.PullBackTarget(speed, Top, 50f));
         foreach (var speed in new[] { 0.0, 50.0, 100.0, 1000.0 })
             Assert.Equal(0.0, CameraMath.PullBackTarget(speed, Top, 0f));
-        Assert.Equal(0.0, CameraMath.PullBackTarget(double.NaN, Top, 100f));
+        Assert.Equal(0.0, CameraMath.PullBackTarget(double.NaN, Top, 50f));
         Assert.Equal(0.0, CameraMath.PullBackTarget(100.0, Top, float.NaN));
     }
 
@@ -175,7 +176,7 @@ public class PullBackTests
     [InlineData(double.NaN)]
     [InlineData(double.PositiveInfinity)]
     public void AnUnreadableTopSpeedUsesTheDefault(double top) =>
-        Assert.Equal(CameraMath.PullBackTarget(62.5, CameraMath.PullBackFallbackSpeed, 100f), CameraMath.PullBackTarget(62.5, top, 100f));
+        Assert.Equal(CameraMath.PullBackTarget(62.5, CameraMath.PullBackFallbackSpeed, 50f), CameraMath.PullBackTarget(62.5, top, 50f));
 
     // A sudden change eases: 63% in 1.1 seconds, 90% in 1.9, and never past it from rest.
     [Fact]
@@ -193,15 +194,29 @@ public class PullBackTests
             Assert.True(at[k] >= at[k - 1]);
     }
 
-    // Without a share the distance is the zoom's, exactly; with one, at most twice it and MaxDistance.
+    // Owner, 2026-12-14, after flying it: twice the zoom's distance was excessive. Over 50% (a saved
+    // file or a caller) counts as 50%: the share tops out at half the distance, 1.5 times the zoom's.
+    [Fact]
+    public void OverFiftyIsFifty()
+    {
+        Assert.Equal(CameraMath.PullBackMax, CameraTypes.PullBackIn(100f));
+        Assert.Equal(CameraMath.PullBackMax, CameraTypes.PullBackIn(80f));
+        Assert.Equal(25f, CameraTypes.PullBackIn(25f));
+        Assert.Equal(0.5, CameraMath.PullBackTarget(Top, Top, 100f));
+        Assert.Equal(0.5, CameraMath.PullBackTarget(Top, Top, 50f));
+    }
+
+    // Without a share the distance is the zoom's, exactly; with one, at most 1.5 times it, and the
+    // pull-back never takes it past 120 m (a zoom already past that keeps its own distance).
     [Fact]
     public void TheDistanceCaps()
     {
         Assert.Equal(Base, CameraMath.PulledBack(Base, 0.0, MaxDistance));
+        Assert.Equal(Base * 1.25, CameraMath.PulledBack(Base, 0.25, MaxDistance));
         Assert.Equal(Base * 1.5, CameraMath.PulledBack(Base, 0.5, MaxDistance));
-        Assert.Equal(Base * 2.0, CameraMath.PulledBack(Base, 1.0, MaxDistance));
-        Assert.Equal(MaxDistance, CameraMath.PulledBack(150.0, 1.0, MaxDistance));
-        Assert.Equal(MaxDistance, CameraMath.PulledBack(MaxDistance, 1.0, MaxDistance));
+        Assert.Equal(Base * 1.5, CameraMath.PulledBack(Base, 1.0, MaxDistance));
+        Assert.Equal(120.0, CameraMath.PulledBack(100.0, 0.5, MaxDistance));
+        Assert.Equal(150.0, CameraMath.PulledBack(150.0, 0.5, MaxDistance));
     }
 
     // ---- Flights ----
@@ -274,11 +289,11 @@ public class PullBackTests
     [Fact]
     public void WhatThePlayerSees()
     {
-        output.WriteLine("speed (share of top) | pull-back 25%, 50%, 100%: distance in metres");
+        output.WriteLine("speed (share of top) | pull-back 10%, 25%, 50%: distance in metres");
         foreach (var speed in new[] { 0.25, 0.4, 0.5, 0.625, 0.75, 0.9, 1.0 })
         {
             var line = $"{speed * 100.0,5:F0}%                |";
-            foreach (var percent in new[] { 25f, 50f, 100f })
+            foreach (var percent in new[] { 10f, 25f, 50f })
                 line += $" {CameraMath.PulledBack(Base, CameraMath.PullBackTarget(speed * Top, Top, percent), MaxDistance),6:F1}";
             output.WriteLine(line);
         }

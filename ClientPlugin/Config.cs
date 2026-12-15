@@ -273,7 +273,7 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref planeBankShare, value);
     }
 
-    [Slider(0f, CameraMath.PullBackMax, 5f, label: "Plane: speed pull-back", description: "Plane camera. How much farther back the camera sits at\nthe world's top speed, as a share of its distance:\n50% sits half as far again, 100% twice as far.\nIt starts at a quarter of the top speed and eases in\nand out over a second or two, so a boost or a stall\nnever jerks the camera. It can go past Farthest zoom.\nOnly the distance changes, never where you aim.\n0% (default) is off", unit: "%")]
+    [Slider(0f, CameraMath.PullBackMax, 5f, label: "Plane: speed pull-back", description: "Plane camera. How much farther back the camera sits at\nthe world's top speed, as a share of its distance:\n25% sits a quarter as far again, 50% half as far again.\nIt starts at a quarter of the top speed and eases in\nand out over a second or two, so a boost or a stall\nnever jerks the camera. It can go past Farthest zoom,\nbut never past 120 m.\nOnly the distance changes, never where you aim.\n0% (default) is off", unit: "%")]
     public float PlanePullBack
     {
         get => planePullBack;

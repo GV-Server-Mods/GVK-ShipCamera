@@ -555,11 +555,11 @@ internal static class ShipCamera
         var pivot = Collide(cockpit.GetHeadMatrix(true).Translation, CameraMath.Pivot(centerOfMass, pivotUp, top, framing.PivotLevel / 100f));
         underground = IsUnderground(pivot);
         var distance = MathHelper.Clamp(size * zoom, MinDistance, MaxDistance);
-        // Speed pull-back: the plane camera only, on top of the zoom (past Farthest zoom, up to twice
-        // the zoom's distance and MaxDistance). The floor pitch, the raise and the cast below all use
+        // Speed pull-back: the plane camera only, on top of the zoom (past Farthest zoom, up to 1.5
+        // times the zoom's distance and CameraMath.PullBackMaxMetres). The floor pitch, the raise and the cast below all use
         // the larger distance. Speed in the world's frame (SE's planets don't move).
         var pullTarget = PlaneCamera ? CameraMath.PullBackTarget(grid.Physics.LinearVelocity.Length(), TopSpeed(), values.PullBack) : 0.0;
-        distance = CameraMath.PulledBack(distance, CameraMath.StepPullBack(ref pullBack, pullTarget, Dt, snap), MaxDistance);
+        distance = CameraMath.PulledBack(distance, CameraMath.StepPullBack(ref pullBack, pullTarget, Dt, snap), CameraMath.PullBackMaxMetres);
         var look = CameraMath.Direction(heading, up, pitch);
         var floorPitch = FloorPitch(pivot, distance);
         var orbit = CameraMath.Direction(heading, up, CameraMath.OrbitPitch(rig.ArmPitch, floorPitch, Config.LookUpBlend));
