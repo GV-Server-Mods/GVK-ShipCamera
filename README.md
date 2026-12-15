@@ -115,7 +115,7 @@ Each setting's tooltip in game says what raising and lowering it does.
 
 The look limits are soft: the view slows over the last 12° before a limit instead of stopping dead there, and never moves past it. This holds for free look, for the chase and in a loop; if the turn into or out of a loop leaves the view past a limit, the chase brings it back instead of snapping it.
 
-Pivot level, Look-up framing, Chase angle and the Inverted view settings apply to the rover camera; the plane camera has its own four settings at the end.
+Pivot level, Look-up framing, Chase angle and the Inverted view settings apply to the rover camera; the plane camera has its own five at the end: pivot level, chase angle, roll lag, bank share and speed pull-back.
 
 | Setting | Default | Higher | Lower |
 |---|---|---|---|

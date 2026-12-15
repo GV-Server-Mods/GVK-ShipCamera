@@ -86,7 +86,7 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref cameraType, value);
     }
 
-    [Checkbox(label: "Use cockpit tags", description: "On: a cockpit whose Custom Data has a\n[Rover/Plane Camera] section sets the camera for it:\nthe camera type, inverted view, nose angles, zoom range\nand look limits. Position lag can only be lowered.\nA seat without one uses the main cockpit's.\nYour mouse mode, keys and steering never change.\nOff: your own settings everywhere")]
+    [Checkbox(label: "Use cockpit tags", description: "On: a cockpit whose Custom Data has a\n[Rover/Plane Camera] section sets the camera for it:\nthe camera type, inverted view, nose angles, zoom range,\nlook limits, position lag, and the plane camera's roll\nlag, bank share and speed pull-back. Position lag, roll\nlag, bank share and speed pull-back can only be\nlowered, never raised past your own.\nA seat without one uses the main cockpit's.\nYour mouse mode, keys and steering never change.\nOff: your own settings everywhere")]
     public bool UseCockpitTags
     {
         get => useCockpitTags;
