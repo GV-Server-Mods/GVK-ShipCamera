@@ -34,12 +34,12 @@ Switching the type while seated eases: the view turns between the level camera a
 
 A builder can set the camera for a vehicle in its cockpit's **Custom Data**, so a plane flies with the plane camera and a rover with the rover camera without each player changing settings.
 
-The easy way: set the camera up the way you like it in Settings, sit in the cockpit, and press **Save my settings to this cockpit** at the bottom of Settings. It writes your own settings as the section below, with every key in the table, and replaces only an existing `[ShipCamera]` or `[RoverCamera]` section; everything else in the Custom Data stays as it was. Not seated, without access to the cockpit, or with its Custom Data too full, it copies the section to the clipboard instead, to paste into a cockpit's Custom Data later.
+The easy way: set the camera up the way you like it in Settings, sit in the cockpit, and press **Save my settings to this cockpit** at the bottom of Settings. It writes your own settings as the section below, with every key in the table, and replaces only an existing section of its own; everything else in the Custom Data stays as it was. Not seated, without access to the cockpit, or with its Custom Data too full, it copies the section to the clipboard instead, to paste into a cockpit's Custom Data later.
 
 By hand, paste this into the cockpit's Custom Data and keep the lines you want:
 
 ```ini
-[ShipCamera]
+[Rover/Plane Camera]
 profile=plane
 inverted=off
 noseup=70
@@ -59,7 +59,8 @@ look=-45,80
 | `lag` | seconds, 0 to 1 | Position lag, but only lower than the player's own |
 | `look` | down,up, such as `-45,80` | Look down limit (-89 to 0) and Look up limit (0 to 89) |
 
-- The section may also be called `[RoverCamera]`. It sits beside other sections, such as a programmable block script's; only this one is read, up to the next `[section]` or a `---` line. Lines starting with `;` or `#` are comments.
+- The header names the two profiles you can type. Section name, keys and words such as `plane` and `on` are read in any capital letters (`[ROVER/PLANE CAMERA]`, `Profile=PLANE`, `Inverted=On`), and spaces around the slash are fine. The older names `[ShipCamera]` and `[RoverCamera]` still work.
+- The section sits beside other sections, such as a programmable block script's; only this one is read, up to the next `[section]` or a `---` line. Lines starting with `;` are comments; `#` works too, but a script that reads the whole Custom Data with the game's INI reader stops at a `#` line, so use `;`.
 - Values outside a setting's range are pulled in to its slider's range. A key the plugin doesn't know, or a value it can't read, is skipped; a red note names the first one, once per cockpit until its Custom Data changes.
 - Tags never change a player's controls: the mouse mode, the `/` key, Vanilla and camera-relative steering stay the player's. Position lag can be lowered but never raised past the player's setting, so a vehicle can't make anyone motion sick. Every setting a tag doesn't set is the player's.
 - The plugin reads the seat you sit in. A seat without the section (a passenger seat, say) uses the tags of the cockpit flying the grid, or of the grid's Main Cockpit while nobody flies it, so one tagged main cockpit covers the whole vehicle. Passenger seats still use mouse on camera. Remote control is not driven by the plugin, so its tags do nothing.

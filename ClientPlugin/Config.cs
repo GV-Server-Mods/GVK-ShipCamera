@@ -81,7 +81,7 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref cameraType, value);
     }
 
-    [Checkbox(label: "Use cockpit tags", description: "On: a cockpit whose Custom Data has a [ShipCamera]\nor [RoverCamera] section sets the camera for it:\nthe camera type, inverted view, nose angles, zoom range\nand look limits. Position lag can only be lowered.\nA seat without one uses the main cockpit's.\nYour mouse mode, keys and steering never change.\nOff: your own settings everywhere")]
+    [Checkbox(label: "Use cockpit tags", description: "On: a cockpit whose Custom Data has a\n[Rover/Plane Camera] section sets the camera for it:\nthe camera type, inverted view, nose angles, zoom range\nand look limits. Position lag can only be lowered.\nA seat without one uses the main cockpit's.\nYour mouse mode, keys and steering never change.\nOff: your own settings everywhere")]
     public bool UseCockpitTags
     {
         get => useCockpitTags;
@@ -279,7 +279,7 @@ public class Config : INotifyPropertyChanged
     }
 
     // The settings generator binds buttons to static methods, in this order after every setting.
-    [Button("Save my settings to this cockpit", "Writes your camera settings (camera type, inverted view,\nnose angles, zoom range, position lag and look limits)\ninto the Custom Data of the seat you sit in, as a [ShipCamera]\nsection, so the cockpit sets them for everyone who flies it.\nOnly that section is replaced; anything else in the\nCustom Data stays as it is.\nNot seated, or the cockpit can't take it: the section\nis copied to the clipboard, to paste into a cockpit's Custom Data")]
+    [Button("Save my settings to this cockpit", "Writes your camera settings (camera type, inverted view,\nnose angles, zoom range, position lag and look limits)\ninto the Custom Data of the seat you sit in, as a\n[Rover/Plane Camera] section, so the cockpit sets them for everyone who flies it.\nOnly that section is replaced; anything else in the\nCustom Data stays as it is.\nNot seated, or the cockpit can't take it: the section\nis copied to the clipboard, to paste into a cockpit's Custom Data")]
     public static void SaveToCockpit() => ShipCamera.SaveSettingsToCockpit();
 
     [Button("Reset to defaults", "Puts every setting back to its default, the mouse mode and key included")]

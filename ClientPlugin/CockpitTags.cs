@@ -19,7 +19,8 @@ public struct CameraValues
     public float PitchMax;
 }
 
-// Owner, 2026-12-13: per-cockpit camera profiles, read from a [ShipCamera] (or [RoverCamera]) section
+// Owner, 2026-12-13: per-cockpit camera profiles, read from a [Rover/Plane Camera] section (older names
+// [ShipCamera] and [RoverCamera] still read; owner, 2026-12-14: the header names the two profiles)
 // in the cockpit's Custom Data, INI style, beside any programmable block script's sections. Pure, so
 // the tests can reach it. Precedence: the player's Use cockpit tags switch, then the player's controls
 // (never in CameraValues), then the tags, then the player's settings for whatever the tags leave out.
@@ -27,6 +28,9 @@ public struct CameraValues
 // not make a player motion sick.
 public static class CockpitTags
 {
+    // The header the button writes. Section names, keys and words are read in any letter case.
+    public const string Header = "[Rover/Plane Camera]";
+
     // MyTerminalBlock.DATA_CHARACTER_LIMIT: the game never stores more, and the parser reads no more.
     public const int TextLimit = 64000;
 
@@ -101,10 +105,10 @@ public static class CockpitTags
         return values;
     }
 
-    // Reads the first [ShipCamera] or [RoverCamera] section of the text, up to the next section or a
-    // "---" line (where MyIni stops). Lines starting with ; or # are comments, and so is anything after
-    // a ; or # in a value. Unknown keys and bad values are skipped. Allocates only for the keys and
-    // values it reads, so call it only when the text changed.
+    // Reads the first [Rover/Plane Camera], [ShipCamera] or [RoverCamera] section of the text, up to
+    // the next section or a "---" line (where MyIni stops). Lines starting with ; or # are comments,
+    // and so is anything after a ; or # in a value. Unknown keys and bad values are skipped. Allocates
+    // only for the keys and values it reads, so call it only when the text changed.
     public static Tags Parse(string text)
     {
         var tags = new Tags();
@@ -173,7 +177,34 @@ public static class CockpitTags
         var nameStart = start + 1;
         var nameStop = stop - 1;
         Trim(text, ref nameStart, ref nameStop);
-        return Is(text, nameStart, nameStop, "ShipCamera") || Is(text, nameStart, nameStop, "RoverCamera");
+        return IsMainName(text, nameStart, nameStop) || Is(text, nameStart, nameStop, "ShipCamera") || Is(text, nameStart, nameStop, "RoverCamera");
+    }
+
+    // "Rover/Plane Camera" in any letter case, with any spaces around the slash and between the words.
+    // MyIni takes the slash and spaces in a section name (it refuses only line breaks, [, ], | and =).
+    private static bool IsMainName(string text, int start, int stop)
+    {
+        var at = start;
+        return Word(text, ref at, stop, "Rover") && Spaces(text, ref at, stop, false)
+            && at < stop && text[at++] == '/' && Spaces(text, ref at, stop, false)
+            && Word(text, ref at, stop, "Plane") && Spaces(text, ref at, stop, true)
+            && Word(text, ref at, stop, "Camera") && at == stop;
+    }
+
+    private static bool Word(string text, ref int at, int stop, string word)
+    {
+        if (stop - at < word.Length || string.Compare(text, at, word, 0, word.Length, StringComparison.OrdinalIgnoreCase) != 0)
+            return false;
+        at += word.Length;
+        return true;
+    }
+
+    private static bool Spaces(string text, ref int at, int stop, bool needed)
+    {
+        var from = at;
+        while (at < stop && (text[at] == ' ' || text[at] == '\t'))
+            at++;
+        return !needed || at > from;
     }
 
     private static bool Is(string text, int start, int stop, string word) =>
@@ -300,9 +331,9 @@ public static class CockpitTags
     }
 
     // Owner, 2026-12-14: the settings button writes the player's own camera settings into the seat's
-    // Custom Data. Only the first [ShipCamera] or [RoverCamera] section is replaced, keeping its header;
+    // Custom Data. Only the first section of ours (any of its three names) is replaced, keeping its header;
     // every other byte stays, other sections, free text and a "---" line included, and the text's line
-    // endings are kept. Without a section, a new [ShipCamera] goes at the end after a blank line (before
+    // endings are kept. Without a section, a new [Rover/Plane Camera] goes at the end after a blank line (before
     // a "---" line, where MyIni's free text starts). Writing the result again gives the same text.
     public static WriteResult Write(string current, in CameraValues player, out string text)
     {
@@ -318,7 +349,7 @@ public static class CockpitTags
         if (headerStart >= 0)
             header = current.Substring(headerStart, headerStop - headerStart);
         else
-            header = "[ShipCamera]";
+            header = Header;
 
         var section = header + newline + Body(player, newline);
         var existing = Parse(current);
@@ -351,7 +382,7 @@ public static class CockpitTags
     // Owner, 2026-12-14: the section alone, for the clipboard when the button can't write (not seated, no
     // access, Custom Data full). Windows line breaks: the game's Custom Data window turns them into its
     // own when pasted (MyGuiControlMultilineText.PasteText).
-    public static string ClipboardText(in CameraValues player) => "[ShipCamera]\r\n" + Body(player, "\r\n");
+    public static string ClipboardText(in CameraValues player) => Header + "\r\n" + Body(player, "\r\n");
 
     // The section's keys, one a line, each in the form Parse reads.
     public static string Body(in CameraValues v, string newline) =>

@@ -23,6 +23,10 @@
     <Reference Include="VRage.Math">
       <HintPath>$(Bin64Dir)VRage.Math.dll</HintPath>
     </Reference>
+    <!-- MyIni, the INI reader programmable block scripts use, for the cockpit tag tests -->
+    <Reference Include="VRage.Game">
+      <HintPath>$(Bin64Dir)VRage.Game.dll</HintPath>
+    </Reference>
     <Reference Include="VRage.Library">
       <HintPath>$(Bin64Dir)VRage.Library.dll</HintPath>
     </Reference>

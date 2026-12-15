@@ -69,8 +69,8 @@ public class CockpitTagWriterTests
     [Fact]
     public void EmptyCustomDataGetsTheSectionAlone()
     {
-        Assert.Equal("[ShipCamera]\n" + DefaultsBody, Written("", Player));
-        Assert.Equal("[ShipCamera]\n" + DefaultsBody, Written(null, Player));
+        Assert.Equal("[Rover/Plane Camera]\n" + DefaultsBody, Written("", Player));
+        Assert.Equal("[Rover/Plane Camera]\n" + DefaultsBody, Written(null, Player));
     }
 
     // Write, then parse: the parser reads back every value the player has.
@@ -136,10 +136,10 @@ public class CockpitTagWriterTests
     [Fact]
     public void AppendsAfterOtherSectionsAndFreeText()
     {
-        Assert.Equal("[Script]\nx=1\n\n[ShipCamera]\n" + DefaultsBody, Written("[Script]\nx=1", Player));
-        Assert.Equal("[Script]\nx=1\n\n[ShipCamera]\n" + DefaultsBody, Written("[Script]\nx=1\n", Player));
-        Assert.Equal("[Script]\nx=1\n\n[ShipCamera]\n" + DefaultsBody, Written("[Script]\nx=1\n\n", Player));
-        Assert.Equal("Just a note about this ship.\n\n[ShipCamera]\n" + DefaultsBody, Written("Just a note about this ship.", Player));
+        Assert.Equal("[Script]\nx=1\n\n[Rover/Plane Camera]\n" + DefaultsBody, Written("[Script]\nx=1", Player));
+        Assert.Equal("[Script]\nx=1\n\n[Rover/Plane Camera]\n" + DefaultsBody, Written("[Script]\nx=1\n", Player));
+        Assert.Equal("[Script]\nx=1\n\n[Rover/Plane Camera]\n" + DefaultsBody, Written("[Script]\nx=1\n\n", Player));
+        Assert.Equal("Just a note about this ship.\n\n[Rover/Plane Camera]\n" + DefaultsBody, Written("Just a note about this ship.", Player));
     }
 
     // MyIni's free text starts at a "---" line: a new section goes before it, and the free text stays.
@@ -147,11 +147,11 @@ public class CockpitTagWriterTests
     public void ANewSectionGoesBeforeTheFreeText()
     {
         var before = "[Script]\nx=1\n---\nfree text\n";
-        Assert.Equal("[Script]\nx=1\n\n[ShipCamera]\n" + DefaultsBody + "\n---\nfree text\n", Written(before, Player));
+        Assert.Equal("[Script]\nx=1\n\n[Rover/Plane Camera]\n" + DefaultsBody + "\n---\nfree text\n", Written(before, Player));
         // A section of ours already in the free text is the one the plugin reads, so it is the one replaced.
         var inFree = "[Script]\nx=1\n---\nfree text\n[ShipCamera]\nprofile=plane\n";
         Assert.Equal("[Script]\nx=1\n---\nfree text\n[ShipCamera]\n" + DefaultsBody, Written(inFree, Player));
-        Assert.Equal("[ShipCamera]\n" + DefaultsBody + "\n---\nfree\n", Written("---\nfree\n", Player));
+        Assert.Equal("[Rover/Plane Camera]\n" + DefaultsBody + "\n---\nfree\n", Written("---\nfree\n", Player));
     }
 
     // Our section ends at a "---" line, which stays with what follows it.
@@ -167,7 +167,7 @@ public class CockpitTagWriterTests
     public void KeepsTheTextsLineEndings()
     {
         var crlf = Written("[Script]\r\nx=1\r\n", Player);
-        Assert.Equal("[Script]\r\nx=1\r\n\r\n[ShipCamera]\r\n" + DefaultsBody.Replace("\n", "\r\n"), crlf);
+        Assert.Equal("[Script]\r\nx=1\r\n\r\n[Rover/Plane Camera]\r\n" + DefaultsBody.Replace("\n", "\r\n"), crlf);
         var replaced = Written("[Script]\r\nx=1\r\n\r\n[ShipCamera]\r\nprofile=plane\r\n\r\n[End]\r\n", Player);
         Assert.Equal("[Script]\r\nx=1\r\n\r\n[ShipCamera]\r\n" + DefaultsBody.Replace("\n", "\r\n") + "\r\n[End]\r\n", replaced);
         Assert.DoesNotContain("\r\n", Written("[Script]\nx=1\n", Player));
