@@ -208,7 +208,7 @@ public sealed class CameraRig
     // The roll's state (Roll): the eased settings and their rates; the roll lag follow's angle
     // behind its target about the look line (degrees, target minus camera), its roll speed (degrees a
     // second) and the share of it shown; last frame's target; this frame's look line before the
-    // camera aimed it (AimMain), and whether it did.
+    // camera aimed it (AimMain) with its heading and pitch, and whether it did.
     private Eased rollLag;
     private Eased lagShown;
     private Eased calmBank;
@@ -216,6 +216,8 @@ public sealed class CameraRig
     private double rollSpeed;
     private Vector3D lastRollTarget;
     private Vector3D unaimedLook;
+    private Vector3D unaimedHeading;
+    private float unaimedPitch;
     private bool aimed;
     private bool rollStarted;
 
@@ -345,6 +347,11 @@ public sealed class CameraRig
         // A switch of camera type eases the lag's share of the picture, not the lag: a lag eased to
         // nothing would stiffen the follow, and the picture would snap up to the plane. Out of the
         // plane camera the follow keeps its lag while its share fades.
+        // Review of PR #10, 2026-12-14: a roll state that is not a number (it should never be) starts
+        // afresh instead of spoiling every frame after it.
+        if (!Finite(lastRollTarget) || double.IsNaN(lagAngle) || double.IsInfinity(lagAngle) || double.IsNaN(rollSpeed) || double.IsInfinity(rollSpeed))
+            rollStarted = false;
+
         var snap = fresh || !rollStarted;
         rollLag.Step(plane ? CameraTypes.RollLagIn(s.RollLag) : rollLag.Goal, dt, snap);
         lagShown.Step(plane ? 1f : 0f, dt, snap);
@@ -353,7 +360,7 @@ public sealed class CameraRig
         var lag = rollLag.Value;
         var shown = lagShown.Value;
 
-        var target = RollTarget(look, calm, out var offset);
+        var target = RollTarget(look, Heading, Pitch, calm, out var offset);
         if (fresh || !rollStarted || dt <= 0f)
             rollSpeed = lagAngle = 0.0;
         else
@@ -365,8 +372,10 @@ public sealed class CameraRig
             // camera at lag 0.2 to 0.6, looking up and turning the look with the ship still. During a
             // loop turn or a switch of camera type the blend moves the look, so all of it counts.
             var turned = aimed
-                ? RollAngle(lastRollTarget, RollTarget(unaimedLook, calm, out _), unaimedLook)
+                ? RollAngle(lastRollTarget, RollTarget(unaimedLook, unaimedHeading, unaimedPitch, calm, out _), unaimedLook)
                 : RollAngle(lastRollTarget, target, look);
+            if (double.IsNaN(turned) || double.IsInfinity(turned))
+                turned = 0.0;
             if (lag > 0f && shown > 0f)
                 FollowRoll(lagAngle, turned / dt, lag, dt);
             else
@@ -376,21 +385,51 @@ public sealed class CameraRig
             }
         }
 
+        if (double.IsNaN(lagAngle) || double.IsInfinity(lagAngle) || double.IsNaN(rollSpeed) || double.IsInfinity(rollSpeed))
+            lagAngle = rollSpeed = 0.0;
+
         RollBehind = lagAngle * shown;
         ViewUp = RollBehind == 0.0 ? target : Rotate(target, look, -RollBehind);
         PictureRoll = offset - RollBehind;
+        if (!Finite(ViewUp) || double.IsNaN(PictureRoll))
+        {
+            lagAngle = rollSpeed = RollBehind = PictureRoll = 0.0;
+            ViewUp = Finite(target) ? target : AcrossLook(Up, look, Heading, Pitch);
+        }
+
         lastRollTarget = target;
         rollStarted = true;
     }
 
-    // The picture's roll target for a look line: the camera's up seen across it, turned by the bank
-    // share's offset (degrees).
-    private Vector3D RollTarget(Vector3D look, float calm, out double offset)
+    // The picture's roll target for the look line Direction(heading, Up, pitch): the camera's up seen
+    // across it, turned by the bank share's offset (degrees).
+    private Vector3D RollTarget(Vector3D look, Vector3D heading, float pitch, float calm, out double offset)
     {
-        var baseUp = Vector3D.Normalize(Up - look * Vector3D.Dot(Up, look));
+        var baseUp = AcrossLook(Up, look, heading, pitch);
         offset = calm > 0f ? -calm * BankWeight(look, baseUp, out var bank) * bank : 0.0;
+        if (double.IsNaN(offset) || double.IsInfinity(offset))
+            offset = 0.0;
         return Rotate(baseUp, look, offset);
     }
+
+    // Review of PR #10, 2026-12-14: up seen across the look line Direction(heading, up, pitch), as a
+    // unit vector. Within a hair of straight up or down that part of up is too short to hold a
+    // direction: zero exactly, or pointing the wrong way once the float pitch rounds to 90 (the cosine
+    // of 90 degrees in floats is a little below zero), which flipped the picture over. There the same
+    // vector comes from the heading: up * cos - heading * sin.
+    private static Vector3D AcrossLook(Vector3D up, Vector3D look, Vector3D heading, float pitch)
+    {
+        var across = up - look * Vector3D.Dot(up, look);
+        if (across.LengthSquared() > 1e-12)
+            return Vector3D.Normalize(across);
+
+        var radians = MathHelper.ToRadians((double)pitch);
+        across = up * Math.Cos(radians) - heading * Math.Sin(radians);
+        return across.LengthSquared() > 1e-12 ? Vector3D.Normalize(across) : Vector3D.CalculatePerpendicularVector(look);
+    }
+
+    private static bool Finite(Vector3D v) =>
+        !double.IsNaN(v.X + v.Y + v.Z) && !double.IsInfinity(v.X + v.Y + v.Z);
 
     // How much of the bank share applies: all of it with the look line and the bank clear of
     // straight up or down and of upside down, none at those, a smoothstep between. bank is the plane's
@@ -403,7 +442,12 @@ public sealed class CameraRig
         if (weight <= 0f)
             return 0.0;
 
-        var level = Vector3D.Normalize(gravityUp - look * Vector3D.Dot(gravityUp, look));
+        // Steep looks returned above; the guard only keeps a bad gravity from making a NaN.
+        var level = gravityUp - look * Vector3D.Dot(gravityUp, look);
+        if (level.LengthSquared() < 1e-12)
+            return 0.0;
+
+        level = Vector3D.Normalize(level);
         bank = RollAngle(level, baseUp, look);
         return weight * Smoothstep((float)((BankFadeFullDeg - Math.Abs(bank)) / (BankFadeFullDeg - BankFadeStartDeg)));
     }
@@ -551,6 +595,8 @@ public sealed class CameraRig
             target = CameraMath.Flatten(hull.Forward, Up, Heading);
 
         unaimedLook = CameraMath.Direction(Heading, Up, Pitch);
+        unaimedHeading = Heading;
+        unaimedPitch = Pitch;
         aimed = true;
         Aim(ref Heading, ref Pitch, Up, target, CameraMath.PitchOf(hull.Forward, Up), input, true, dt);
     }
@@ -723,7 +769,7 @@ public sealed class CameraRig
     private static MatrixD View(Vector3D heading, Vector3D up, float pitch)
     {
         var look = CameraMath.Direction(heading, up, pitch);
-        return MatrixD.CreateWorld(Vector3D.Zero, look, Vector3D.Normalize(up - look * Vector3D.Dot(up, look)));
+        return MatrixD.CreateWorld(Vector3D.Zero, look, AcrossLook(up, look, heading, pitch));
     }
 
     // The view share of the way from the level camera's to the ship camera's. The turn between them
