@@ -151,6 +151,27 @@ internal static class Flights
         }
     }
 
+    // A knife edge: roll to bankDeg at rollDeg a second, hold it holdSeconds, roll back to level, then
+    // fly level a second.
+    public static IEnumerable<MatrixD> KnifeEdge(double rollDeg = 180.0, double bankDeg = 90.0, double holdSeconds = 2.0)
+    {
+        var plane = new Plane(0.0);
+        var stop = rollDeg * rollDeg / (2 * Accel);
+        var stage = 0;
+        var hold = 0;
+        var frames = (int)((2.0 * bankDeg / rollDeg + holdSeconds + 1.5) * 60.0);
+        for (var i = 0; i < frames; i++)
+        {
+            if (stage == 0 && plane.Rolled >= bankDeg - stop)
+                stage = 1;
+            else if (stage == 1 && ++hold > holdSeconds * 60.0)
+                stage = 2;
+            else if (stage == 2 && plane.Rolled <= stop)
+                stage = 3;
+            yield return plane.Fly(0.0, stage == 0 ? rollDeg : stage == 2 ? -rollDeg : 0.0);
+        }
+    }
+
     // A split-S: roll inverted (rollDeg, 180 for a clean one), then pull through to level.
     public static IEnumerable<MatrixD> SplitS(double pullDeg, double rollDeg = 180.0)
     {

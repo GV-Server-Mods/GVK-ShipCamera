@@ -18,6 +18,11 @@ public class Config : INotifyPropertyChanged
     // Pulsar plugin config dialog.
     private bool enabled = true;
     private MouseMode mode = MouseMode.FreeLookOnAlt;
+    // Owner, 2026-12-13: plane chase, phase 1 of plane mode.
+    private CameraType cameraType = CameraType.Rover;
+    // Owner, 2026-12-13: cockpit profiles (CockpitTags). A config saved before this value existed has
+    // none, and XmlSerializer keeps this default: on.
+    private bool useCockpitTags = true;
     private bool cameraRelativeSteering = true;
     // Owner, 2026-12-13: flight-assist compatibility (Steering). A config saved before this value
     // existed has none, and XmlSerializer keeps this default: on, so it loads as "on unless gyro override".
@@ -45,6 +50,11 @@ public class Config : INotifyPropertyChanged
     private bool invertedView = true;
     private float invertedNoseUp = (float)CameraMath.ManeuverNoseUpDeg;
     private float invertedNoseDown = (float)CameraMath.ManeuverNoseDownDeg;
+    private float planePivotLevel = CameraTypes.PlanePivotDefault;
+    private float planeChasePitch = CameraTypes.PlaneChaseDefault;
+    // Owner, 2026-12-14: roll lag and bank share (CameraTypes.RollLagDefault, BankShareDefault).
+    private float planeRollLag = CameraTypes.RollLagDefault;
+    private float planeBankShare = CameraTypes.BankShareDefault;
 
     #endregion
 
@@ -67,9 +77,23 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref mode, value);
     }
 
+    [Dropdown(label: "Camera type", description: "Rover: on planets the camera keeps gravity's up, so the\nhorizon stays level; in a loop it can turn to your vehicle's up\n(Inverted view).\nPlane: the camera keeps your vehicle's up everywhere,\nas in space: it rolls with the plane and follows it\nthrough loops and rolls. It circles a lower point\nand sits just above the flight line (the Plane settings).\nSwitching while seated eases over one second")]
+    public CameraType CameraType
+    {
+        get => cameraType;
+        set => SetField(ref cameraType, value);
+    }
+
+    [Checkbox(label: "Use cockpit tags", description: "On: a cockpit whose Custom Data has a\n[Rover/Plane Camera] section sets the camera for it:\nthe camera type, inverted view, nose angles, zoom range\nand look limits. Position lag can only be lowered.\nA seat without one uses the main cockpit's.\nYour mouse mode, keys and steering never change.\nOff: your own settings everywhere")]
+    public bool UseCockpitTags
+    {
+        get => useCockpitTags;
+        set => SetField(ref useCockpitTags, value);
+    }
+
     // One dropdown over the two saved values below (MouseModes.SteeringFrom); not saved itself.
     [XmlIgnore]
-    [Dropdown(label: "Camera-relative steering", description: "Free look on Alt.\nCamera-relative: the mouse turns the ship the way the camera\nsees it, so mouse up still raises the nose on screen\nwhen you fly upside down.\nOff: the mouse turns the ship in its own axes, as in vanilla.\nAlways on: camera-relative all the time.\nOn unless gyro override (default): camera-relative, but while\nany gyro on the ship has Override on, the mouse works\nas in vanilla, so the plugin doesn't fight scripts or mods\nthat fly the ship through Override (flight assists, for\nexample). Camera-relative returns when Override is off")]
+    [Dropdown(label: "Camera-relative steering", description: "Free look on Alt.\nCamera-relative: the mouse turns the ship the way the camera\nsees it, so mouse up still raises the nose on screen\nwhen you fly upside down.\nOff: the mouse turns the ship in its own axes, as in vanilla.\nAlways on: camera-relative all the time.\nOn unless gyro override (default): camera-relative, but while\nany gyro on the ship has Override on, the mouse works\nas in vanilla, so the plugin doesn't fight scripts or mods\nthat fly the ship through Override (flight assists, for\nexample). Camera-relative returns when Override is off.\nIn the plane camera, camera-relative steers by the picture:\nmouse up moves the nose up the screen at any bank share\nor roll lag. Off steers the plane's own axes")]
     public CameraSteering Steering
     {
         get => MouseModes.SteeringFrom(cameraRelativeSteering, stepAsideForGyroOverride);
@@ -119,7 +143,7 @@ public class Config : INotifyPropertyChanged
     }
 
     [Separator("Tuning")]
-    [Slider(0f, 150f, 5f, description: "Height of the point the camera circles:\n0% is the centre of mass, 100% the roof,\n150% half your vehicle's height above the roof.\nHigher lifts the camera to look down on your vehicle;\nlower brings it level with it", unit: "%")]
+    [Slider(0f, 150f, 5f, description: "Rover camera. Height of the point the camera circles:\n0% is the centre of mass, 100% the roof,\n150% half your vehicle's height above the roof.\nHigher lifts the camera to look down on your vehicle;\nlower brings it level with it", unit: "%")]
     public float PivotLevel
     {
         get => pivotLevel;
@@ -133,14 +157,14 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref groundFloor, value);
     }
 
-    [Slider(-89f, 0f, 1f, label: "Look down limit", description: "How far down you can look.\nLower lets you look further down,\nto nearly straight down at -89°.\n0° stops at level", unit: "°")]
+    [Slider(CockpitTags.LookDownLow, 0f, 1f, label: "Look down limit", description: "How far down you can look.\nLower lets you look further down,\nto nearly straight down at -89°.\n0° stops at level", unit: "°")]
     public float PitchMin
     {
         get => pitchMin;
         set => SetField(ref pitchMin, value);
     }
 
-    [Slider(0f, 89f, 1f, label: "Look up limit", description: "How far up you can look.\nHigher lets you look further up,\nto nearly straight up at 89°.\n0° stops at level", unit: "°")]
+    [Slider(0f, CockpitTags.LookUpHigh, 1f, label: "Look up limit", description: "How far up you can look.\nHigher lets you look further up,\nto nearly straight up at 89°.\n0° stops at level", unit: "°")]
     public float PitchMax
     {
         get => pitchMax;
@@ -154,14 +178,14 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref lookUpBlend, value);
     }
 
-    [Slider(0f, 35f, 1f, label: "Look-up framing", description: "When you look up, the view tilts up to this much more\nthan the camera swings, so you see past your vehicle\ninstead of at its belly.\nHigher drops your vehicle further down the screen;\n0° keeps it in the middle", unit: "°")]
+    [Slider(0f, 35f, 1f, label: "Look-up framing", description: "Rover camera. When you look up, the view tilts up\nto this much more than the camera swings,\nso you see past your vehicle instead of at its belly.\nHigher drops your vehicle further down the screen;\n0° keeps it in the middle", unit: "°")]
     public float LookUpFraming
     {
         get => lookUpFraming;
         set => SetField(ref lookUpFraming, value);
     }
 
-    [Slider(0f, 1f, 0.01f, description: "How long the camera takes to catch up\nwhen your vehicle speeds up, slows or turns.\nHigher gives a looser, floatier follow;\n0 keeps the camera locked to your vehicle.\nWhere the camera looks never lags", unit: "s")]
+    [Slider(0f, CockpitTags.LagMax, 0.01f, description: "How long the camera takes to catch up\nwhen your vehicle speeds up, slows or turns.\nHigher gives a looser, floatier follow;\n0 keeps the camera locked to your vehicle.\nWhere the camera looks never lags", unit: "s")]
     public float PositionLag
     {
         get => positionLag;
@@ -175,21 +199,21 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref ellipseShape, value);
     }
 
-    [Slider(0.5f, 5f, 0.1f, label: "Closest zoom", description: "How close Alt+scroll can zoom in,\nin multiples of your vehicle's size.\nLower lets you zoom in closer", unit: "x")]
+    [Slider(CockpitTags.ZoomMinLow, CockpitTags.ZoomMinHigh, 0.1f, label: "Closest zoom", description: "How close Alt+scroll can zoom in,\nin multiples of your vehicle's size.\nLower lets you zoom in closer", unit: "x")]
     public float ZoomMin
     {
         get => zoomMin;
         set => SetField(ref zoomMin, value);
     }
 
-    [Slider(2f, 20f, 0.5f, label: "Farthest zoom", description: "How far Alt+scroll can zoom out,\nin multiples of your vehicle's size.\nHigher lets you zoom out farther", unit: "x")]
+    [Slider(CockpitTags.ZoomMaxLow, CockpitTags.ZoomMaxHigh, 0.5f, label: "Farthest zoom", description: "How far Alt+scroll can zoom out,\nin multiples of your vehicle's size.\nHigher lets you zoom out farther", unit: "x")]
     public float ZoomMax
     {
         get => zoomMax;
         set => SetField(ref zoomMax, value);
     }
 
-    [Slider(-45f, 15f, 1f, label: "Chase angle", description: "Free look on Alt: the view's angle to your vehicle's nose\nwhile the camera follows behind.\nLower lifts the camera to look down on your vehicle;\nhigher brings it level, and above 0° it looks up", unit: "°")]
+    [Slider(-45f, 15f, 1f, label: "Chase angle", description: "Rover camera, free look on Alt: the view's angle\nto your vehicle's nose while the camera follows behind.\nLower lifts the camera to look down on your vehicle;\nhigher brings it level, and above 0° it looks up", unit: "°")]
     public float ChasePitch
     {
         get => chasePitch;
@@ -197,7 +221,7 @@ public class Config : INotifyPropertyChanged
     }
 
     [Separator("Inverted view")]
-    [Checkbox(label: "Inverted view", description: "Free look on Alt, on planets.\nOn: in a loop or a split-S the camera turns to your vehicle's up\nand follows it over the top; INVERTED VIEW shows meanwhile.\nOff: the camera always keeps gravity's up,\nso it swings round at the top of a loop\nand at the bottom of a split-S.\nTurned off during a loop, it takes effect once the loop ends")]
+    [Checkbox(label: "Inverted view", description: "Rover camera, free look on Alt, on planets.\nOn: in a loop or a split-S the camera turns to your vehicle's up\nand follows it over the top; INVERTED VIEW shows meanwhile.\nOff: the camera always keeps gravity's up,\nso it swings round at the top of a loop\nand at the bottom of a split-S.\nTurned off during a loop, it takes effect once the loop ends")]
     public bool InvertedView
     {
         get => invertedView;
@@ -216,6 +240,35 @@ public class Config : INotifyPropertyChanged
     {
         get => invertedNoseDown;
         set => SetField(ref invertedNoseDown, value);
+    }
+
+    [Separator("Plane")]
+    [Slider(CameraTypes.PivotMin, CameraTypes.PivotMax, 5f, label: "Plane: pivot level", description: "Plane camera. Height of the point the camera circles:\n0% is the centre of mass, 100% the roof.\nHigher puts the plane lower on screen;\nlower centres it", unit: "%")]
+    public float PlanePivotLevel
+    {
+        get => planePivotLevel;
+        set => SetField(ref planePivotLevel, value);
+    }
+
+    [Slider(CameraTypes.ChaseMin, CameraTypes.ChaseMax, 1f, label: "Plane: chase angle", description: "Plane camera, free look on Alt: the view's angle\nto the plane's nose while the camera follows behind.\nLower lifts the camera to look down on the plane;\nhigher brings it level with the flight line,\nwhere the plane hides what lies ahead", unit: "°")]
+    public float PlaneChasePitch
+    {
+        get => planeChasePitch;
+        set => SetField(ref planeChasePitch, value);
+    }
+
+    [Slider(0f, CameraTypes.RollLagMax, 0.05f, label: "Plane: roll lag", description: "Plane camera. How late the camera banks after your plane.\nHigher lets the picture roll in softly behind a snap roll;\n0 banks with the plane at once.\nThe camera never falls more than about 45° behind.\nWith camera-relative steering the mouse follows the picture", unit: "s")]
+    public float PlaneRollLag
+    {
+        get => planeRollLag;
+        set => SetField(ref planeRollLag, value);
+    }
+
+    [Slider(0f, CameraTypes.BankShareMax, 5f, label: "Plane: bank share", description: "Plane camera, on planets. How much of your plane's bank\nthe camera copies; lower is calmer.\n100% banks fully with the plane; 0% keeps the horizon level.\nWith camera-relative steering the mouse follows the picture:\nbelow 100% a pull-up in a bank climbs more than it turns.\nIt banks fully when you fly near straight up or down\nor upside down, so loops never flip", unit: "%")]
+    public float PlaneBankShare
+    {
+        get => planeBankShare;
+        set => SetField(ref planeBankShare, value);
     }
 
     // The nose angles' slider range, CameraRig keeps them in it too (CameraMath.NoseAngle). Below
@@ -242,7 +295,10 @@ public class Config : INotifyPropertyChanged
         }
     }
 
-    // The settings generator binds buttons to static methods.
+    // The settings generator binds buttons to static methods, in this order after every setting.
+    [Button("Save my settings to this cockpit", "Writes your camera settings (camera type, inverted view,\nnose angles, zoom range, position lag, look limits,\nplane roll lag and bank share) into the Custom Data of the seat you sit in, as a\n[Rover/Plane Camera] section, so the cockpit sets them for everyone who flies it.\nOnly that section is replaced; anything else in the\nCustom Data stays as it is.\nNot seated, or the cockpit can't take it: the section\nis copied to the clipboard, to paste into a cockpit's Custom Data")]
+    public static void SaveToCockpit() => ShipCamera.SaveSettingsToCockpit();
+
     [Button("Reset to defaults", "Puts every setting back to its default, the mouse mode and key included")]
     public static void ResetToDefaults()
     {

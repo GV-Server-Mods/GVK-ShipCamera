@@ -4,8 +4,8 @@ using VRageMath;
 namespace ClientPlugin;
 
 // Where the camera looks, kept free of game state so the tests can fly it frame by frame: the up it
-// uses (gravity's on planets, the ship's in space and through a loop), the eased cut at the gravity
-// edge, the loop turn, the chase and free look. ShipCamera feeds it one Input a game frame and places
+// uses (gravity's on planets, the ship's in space, through a loop and in the plane camera), the eased
+// cut at the gravity edge, the loop turn, the chase and free look. ShipCamera feeds it one Input a game frame and places
 // the camera from Heading, Up and Pitch.
 public sealed class CameraRig
 {
@@ -73,6 +73,35 @@ public sealed class CameraRig
     public const double RollClearCos = 0.5;
     public const double RollHeldCos = 0.259;
 
+    // Owner, 2026-12-14: roll lag and bank share, the plane camera only (Roll). The picture rolls about
+    // the look line and nothing else moves: Heading, Up, Pitch and the steering axes stay the hull's.
+    // Bank share is measured against the horizon (gravity's up seen along the look line). It fades
+    // to full follow as the look nears straight up or down (SteepLook*), where the horizon has no
+    // clear direction, and as the bank nears upside down (BankFade*), where a part of the bank
+    // would flip from one side to the other; a smoothstep over each, so loops, split-S, knife edges
+    // and climbs pass without a flip. The look's fade starts at 45 degrees: from 60, the bank seen
+    // along the look line in a banked loop grew so fast through the fade that the picture jerked.
+    // Past 45 degrees of bank the picture rolls faster than the plane, up to 2.2 times at bank share
+    // 0 (RollTests). In space there is no horizon, so the camera copies the whole bank, as before:
+    // any other reference would drift as the ship tumbles.
+    public const double SteepLookStartDeg = 45.0;
+    public const double SteepLookFullDeg = 80.0;
+    public const double BankFadeStartDeg = 45.0;
+    public const double BankFadeFullDeg = 180.0;
+
+    // Roll lag is a critically damped follow (it settles without swinging past the plane) whose
+    // delay behind a steady roll is the lag setting. So the camera can never trail far, the follow
+    // stiffens with the roll's speed: a steady roll leaves it RollCapDeg * tanh(speed * lag /
+    // RollCapDeg) behind, the lag itself for a slow roll and under RollCapDeg for a fast one; a roll
+    // that speeds up suddenly passes it by a few degrees for a moment (RollTests). A hard cap on the
+    // angle braked or yanked the camera when a fast roll stopped or started.
+    public const double RollCapDeg = 45.0;
+
+    // A change of either setting, or of camera type, eases them over about a second: three smoothing
+    // stages in a row, each this many seconds, start and stop softly (no step in the picture's roll
+    // speed or its change) and are 98% of the way there after one second.
+    public const float RollEaseStage = 0.133f;
+
     public struct Settings
     {
         public float PitchMin;
@@ -88,6 +117,15 @@ public sealed class CameraRig
         // CameraMath's default, and CameraMath.NoseAngle keeps them in the sliders' range.
         public float NoseUpDeg;
         public float NoseDownDeg;
+        // The plane camera (CameraType.Plane): the ship camera on planets too, as in space, so no loop
+        // view, INVERTED VIEW label or bank hold. Switching it on or off on a planet turns the view
+        // between the level camera and the ship camera as a loop does (Turn).
+        public bool Plane;
+        // The plane camera's roll (Roll): how late it banks after the plane in seconds
+        // (CameraTypes.RollLagIn keeps it in range), and the part of the plane's bank against the
+        // horizon it leaves out, 0 to 1 (CameraTypes.CalmBank). 0 and 0 are the camera without them.
+        public float RollLag;
+        public float CalmBank;
     }
 
     public struct Input
@@ -117,8 +155,17 @@ public sealed class CameraRig
     public float YawOffset;
     public float PitchOffset;
 
-    // The loop rule's state (CameraMath.Maneuvering).
+    // The loop rule's state (CameraMath.Maneuvering). Never set in the plane camera.
     public bool Maneuver { get; private set; }
+
+    // The plane camera is on (Settings.Plane).
+    private bool plane;
+    // The INVERTED VIEW label's opacity, and whether it is fading after a switch of camera type.
+    private float label;
+    private bool labelFading;
+
+    // The ship camera is wanted: for a loop, or for the plane camera.
+    private bool ShipWanted => Maneuver || plane;
 
     private bool onPlanet;
     private Vector3D cutAxis;
@@ -158,12 +205,37 @@ public sealed class CameraRig
     private Vector3D gravityUp = Vector3D.Up;
     private MatrixD lastHull = MatrixD.Identity;
 
+    // The roll's state (Roll): the eased settings and their rates; the roll lag follow's angle
+    // behind its target about the look line (degrees, target minus camera), its roll speed (degrees a
+    // second) and the share of it shown; last frame's target and the follow's up.
+    private Eased rollLag;
+    private Eased lagShown;
+    private Eased calmBank;
+    private double lagAngle;
+    private double rollSpeed;
+    private Vector3D lastRollTarget;
+    private Vector3D lastFollowUp;
+    private bool rollStarted;
+
+    // The picture's up: Up seen across the look line, rolled by bank share and roll lag in the plane
+    // camera. ShipCamera places the view with it.
+    public Vector3D ViewUp { get; private set; } = Vector3D.Up;
+
+    // The picture's angle behind its roll target this frame, in degrees (0 without roll lag).
+    public double RollBehind { get; private set; }
+
+    // The picture's roll from Up about the look line, in degrees: bank share and roll lag together.
+    // 0 exactly without them, and always in the rover camera once a switch has eased out.
+    public double PictureRoll { get; private set; }
+
     private bool Easing => cutElapsed < LatchCutSeconds;
 
     public bool Turning => progress > 0f && progress < 1f;
 
-    // The ship camera's share of the view on a planet: the INVERTED VIEW label's opacity.
-    public float ShipShare => onPlanet ? Share(progress) : 0f;
+    // The INVERTED VIEW label's opacity: the ship camera's share of the view on a planet, in the rover
+    // camera. After a switch of camera type it fades to that share over ManeuverCutSeconds instead of
+    // jumping, and the plane camera never shows it.
+    public float ShipShare => label;
 
     // Holding gravity's up, with no cut or loop turn under way: the bank hold works only then.
     public bool Level => onPlanet && !Easing && progress <= 0f;
@@ -174,22 +246,24 @@ public sealed class CameraRig
         var lastUp = Up;
         noseFollowedLast = noseFollowed && !(input.Fresh || input.Take);
         noseFollowed = false;
+        var s = input.Settings;
         var wasOnPlanet = onPlanet;
         onPlanet = input.OnPlanet;
         if (onPlanet)
             gravityUp = input.GravityUp;
         var fresh = input.Fresh || input.Take;
-        var s = input.Settings;
-        // Inverted view off stops new loops; one under way ends by the usual exit, since leaving it
-        // at once could turn the camera out while the nose points straight down (a one-frame change
-        // of 62 in a 120 degree a second loop).
-        Maneuver = onPlanet && input.Chasing && (!s.LevelOnly || !fresh && Maneuver) && CameraMath.Maneuvering(hull.Up, hull.Forward, gravityUp, !fresh && Maneuver,
+        var wasPlane = plane;
+        plane = s.Plane;
+        // The plane camera has no loops. Inverted view off stops new loops; one under way ends by the
+        // usual exit, since leaving it at once could turn the camera out while the nose points
+        // straight down (a one-frame change of 62 in a 120 degree a second loop).
+        Maneuver = !plane && onPlanet && input.Chasing && (!s.LevelOnly || !fresh && Maneuver) && CameraMath.Maneuvering(hull.Up, hull.Forward, gravityUp, !fresh && Maneuver,
             CameraMath.NoseAngle(s.NoseUpDeg, CameraMath.ManeuverNoseUpDeg, CameraMath.ManeuverNoseUpMaxDeg),
             CameraMath.NoseAngle(s.NoseDownDeg, CameraMath.ManeuverNoseDownDeg, CameraMath.ManeuverNoseDownMaxDeg));
 
         if (fresh)
         {
-            progress = Maneuver ? 1f : 0f;
+            progress = ShipWanted ? 1f : 0f;
             speed = 0f;
             cutElapsed = LatchCutSeconds;
             Up = ModeUp(hull);
@@ -210,7 +284,7 @@ public sealed class CameraRig
             // still in the world while it does. A loop turn under way ends where it stands.
             if (onPlanet != wasOnPlanet)
             {
-                progress = Maneuver ? 1f : 0f;
+                progress = ShipWanted ? 1f : 0f;
                 speed = 0f;
                 CameraMath.CutArc(lastUp, ModeUp(hull), CameraMath.Direction(Heading, lastUp, Pitch), out cutAxis, out cutAngle);
                 cutElapsed = 0f;
@@ -223,7 +297,7 @@ public sealed class CameraRig
             Pitch = CameraMath.PitchOf(look, Up);
             AimMain(input, hull, dt);
         }
-        else if (onPlanet && (Turning || progress != (Maneuver ? 1f : 0f)))
+        else if (onPlanet && (Turning || progress != (ShipWanted ? 1f : 0f)))
             Turn(input, hull, dt);
         else
         {
@@ -245,6 +319,161 @@ public sealed class CameraRig
         carryAge = Math.Min(carryAge + dt, PlaceEaseSeconds);
         ArmPitch = Pitch - PlaceDrop(input.Settings) - carry * CarryLeft;
         lastHull = hull;
+
+        var shown = onPlanet && !plane ? Share(progress) : 0f;
+        labelFading = !fresh && (labelFading || plane != wasPlane);
+        if (labelFading)
+        {
+            var step = dt / CameraMath.ManeuverCutSeconds;
+            label += MathHelper.Clamp(shown - label, -step, step);
+            labelFading = label != shown;
+        }
+        else
+            label = shown;
+
+        Roll(s, fresh, dt);
+    }
+
+    // The picture's roll about the look line (see SteepLookStartDeg and RollKneeDeg). Without roll lag
+    // and bank share it is exactly the camera's up seen across the look line.
+    private void Roll(Settings s, bool fresh, float dt)
+    {
+        var look = CameraMath.Direction(Heading, Up, Pitch);
+        var baseUp = Vector3D.Normalize(Up - look * Vector3D.Dot(Up, look));
+        // A switch of camera type eases the lag's share of the picture, not the lag: a lag eased to
+        // nothing would stiffen the follow, and the picture would snap up to the plane. Out of the
+        // plane camera the follow keeps its lag while its share fades.
+        var snap = fresh || !rollStarted;
+        rollLag.Step(plane ? CameraTypes.RollLagIn(s.RollLag) : rollLag.Goal, dt, snap);
+        lagShown.Step(plane ? 1f : 0f, dt, snap);
+        calmBank.Step(plane && onPlanet ? MathHelper.Clamp(float.IsNaN(s.CalmBank) ? 0f : s.CalmBank, 0f, 1f) : 0f, dt, snap);
+        var calm = calmBank.Value;
+        var lag = rollLag.Value;
+        var shown = lagShown.Value;
+
+        var offset = calm > 0f ? -calm * BankWeight(look, baseUp, out var bank) * bank : 0.0;
+        var target = Rotate(baseUp, look, offset);
+        if (fresh || !rollStarted || dt <= 0f)
+            rollSpeed = lagAngle = 0.0;
+        else
+        {
+            var turned = RollAngle(lastRollTarget, target, look);
+            if (lag > 0f && shown > 0f)
+                FollowRoll(RollAngle(lastFollowUp, lastRollTarget, look), turned / dt, lag, dt);
+            else
+            {
+                lagAngle = 0.0;
+                rollSpeed = turned / dt;
+            }
+        }
+
+        RollBehind = lagAngle * shown;
+        ViewUp = RollBehind == 0.0 ? target : Rotate(target, look, -RollBehind);
+        PictureRoll = offset - RollBehind;
+        lastRollTarget = target;
+        lastFollowUp = lagAngle == 0.0 ? target : Rotate(target, look, -lagAngle);
+        rollStarted = true;
+    }
+
+    // How much of the bank share applies: all of it with the look line and the bank clear of
+    // straight up or down and of upside down, none at those, a smoothstep between. bank is the plane's
+    // bank against the horizon about the look line, in degrees.
+    private double BankWeight(Vector3D look, Vector3D baseUp, out double bank)
+    {
+        bank = 0.0;
+        var steep = MathHelper.ToDegrees(Math.Asin(MathHelper.Clamp(Math.Abs(Vector3D.Dot(look, gravityUp)), 0.0, 1.0)));
+        var weight = Smoothstep((float)((SteepLookFullDeg - steep) / (SteepLookFullDeg - SteepLookStartDeg)));
+        if (weight <= 0f)
+            return 0.0;
+
+        var level = Vector3D.Normalize(gravityUp - look * Vector3D.Dot(gravityUp, look));
+        bank = RollAngle(level, baseUp, look);
+        return weight * Smoothstep((float)((BankFadeFullDeg - Math.Abs(bank)) / (BankFadeFullDeg - BankFadeStartDeg)));
+    }
+
+    // One frame of roll lag. The camera starts behind its target by behind (degrees) and rolling at
+    // rollSpeed, while the target rolls steadily at rate: the exact critically damped follow over
+    // the frame. Its stiffness k trails a steady roll by steady = 2 * rate / k, which is rate * lag
+    // for a slow roll and bends toward RollCapDeg for a fast one (see RollCapDeg).
+    private void FollowRoll(double behind, double rate, float lag, float dt)
+    {
+        var size = Math.Abs(rate) * lag / RollCapDeg;
+        var steady = size < 1e-6 ? rate * lag : Math.Sign(rate) * RollCapDeg * Math.Tanh(size);
+        var k = size < 1e-6 ? 2.0 / lag : 2.0 * rate / steady;
+        var e0 = behind - steady;
+        var d0 = rate - rollSpeed;
+        var fade = Math.Exp(-k * dt);
+        var e1 = (e0 + (d0 + k * e0) * dt) * fade;
+        var d1 = (d0 - k * (d0 + k * e0) * dt) * fade;
+        lagAngle = steady + e1;
+        rollSpeed = rate - d1;
+    }
+
+    // A setting eased through three smoothing stages of RollEaseStage seconds each. It never passes
+    // its goal, and lands on it exactly once every stage is close.
+    private struct Eased
+    {
+        public float Goal;
+        private float first;
+        private float second;
+        public float Value;
+
+        public void Step(float goal, float dt, bool snap)
+        {
+            Goal = goal;
+            if (snap)
+            {
+                first = second = Value = goal;
+                return;
+            }
+
+            if (Value == goal && first == goal && second == goal)
+                return;
+
+            var follow = 1f - (float)Math.Exp(-dt / RollEaseStage);
+            first += (goal - first) * follow;
+            second += (first - second) * follow;
+            Value += (second - Value) * follow;
+            if (Math.Abs(first - goal) < 1e-5f && Math.Abs(second - goal) < 1e-5f && Math.Abs(Value - goal) < 1e-5f)
+                first = second = Value = goal;
+        }
+    }
+
+    // The signed angle in degrees from a to b about axis, both seen across it.
+    private static double RollAngle(Vector3D a, Vector3D b, Vector3D axis)
+    {
+        a -= axis * Vector3D.Dot(a, axis);
+        b -= axis * Vector3D.Dot(b, axis);
+        return MathHelper.ToDegrees(Math.Atan2(Vector3D.Dot(Vector3D.Cross(a, b), axis), Vector3D.Dot(a, b)));
+    }
+
+    // v turned by degrees about axis (a unit vector), right-handed as RollAngle measures.
+    private static Vector3D Rotate(Vector3D v, Vector3D axis, double degrees)
+    {
+        if (degrees == 0.0)
+            return v;
+
+        var angle = MathHelper.ToRadians(degrees);
+        var cos = Math.Cos(angle);
+        return v * cos + Vector3D.Cross(axis, v) * Math.Sin(angle) + axis * (Vector3D.Dot(axis, v) * (1.0 - cos));
+    }
+
+    // Owner, 2026-12-14: in the plane camera the mouse steers by what is on screen. The axes mouse up
+    // and down and left and right turn about: the steering right (SteeringHeading, CameraMath.
+    // SteeringRight) and the camera's up, both turned by the picture's roll (bank share and roll lag)
+    // about the plane's nose. Turned about the nose, not the look line, they stay at right angles to
+    // it, so a pure mouse pitch or turn never asks for roll; the look line sits a few degrees off the
+    // nose, so the nose's path on screen can lean off the mouse's by a fraction of a degree
+    // (SteeringFeelTests). Without a picture roll they are exactly the axes before.
+    public void SteeringAxes(MatrixD hull, out Vector3D right, out Vector3D up)
+    {
+        right = CameraMath.SteeringRight(SteeringHeading(hull), Up, Heading);
+        up = Up;
+        if (PictureRoll == 0.0)
+            return;
+
+        right = Rotate(right, hull.Forward, PictureRoll);
+        up = Rotate(up, hull.Forward, PictureRoll);
     }
 
     // The heading the mouse's steering axes use: the level camera's target while it is on screen
@@ -295,7 +524,7 @@ public sealed class CameraRig
         if (onPlanet && progress < 1f && !Easing)
         {
             target = LevelHeading(hull, Up, Heading);
-            if (!Maneuver)
+            if (!ShipWanted)
             {
                 levelTarget = target;
                 FollowNose(CameraMath.PitchOf(hull.Forward, Up), dt);
@@ -355,7 +584,7 @@ public sealed class CameraRig
             // started during the turn out of the first crawled at a fifteenth of the speed, part
             // blended, and the mouse's steering axes flipped.)
             var step = 2f * full / TurnReverseSeconds * dt;
-            speed = MathHelper.Clamp((Maneuver || speed > 0f ? full : -full) - speed, -step, step) + speed;
+            speed = MathHelper.Clamp((ShipWanted || speed > 0f ? full : -full) - speed, -step, step) + speed;
         }
 
         // A big turn takes BigTurnSeconds. Otherwise the share's smoothstep peaks at 1.5 times its
@@ -369,7 +598,7 @@ public sealed class CameraRig
         // The level camera's targets stay frozen until the turn in has finished; on the way out it
         // follows the hull again.
         levelHeading = CameraMath.Flatten(levelHeading, gravityUp, Heading);
-        if (!Maneuver && speed <= 0f)
+        if (!ShipWanted && speed <= 0f)
         {
             levelTarget = LevelHeading(hull, gravityUp, levelHeading);
             FollowNose(CameraMath.PitchOf(hull.Forward, gravityUp), dt);

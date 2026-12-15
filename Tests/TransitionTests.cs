@@ -25,8 +25,18 @@ public class TransitionTests
         public readonly List<int> Entries = new List<int>();
         public readonly List<int> Exits = new List<int>();
         public readonly List<bool> Levels = new List<bool>();
-        // The mouse's pitch axis (CameraMath.SteeringRight on the rig's steering heading and up).
+        // The mouse's pitch axis and turn axis (CameraRig.SteeringAxes): the steering right on the
+        // rig's steering heading and up, turned with the picture's roll in the plane camera.
         public readonly List<Vector3D> Steering = new List<Vector3D>();
+        public readonly List<Vector3D> SteerUps = new List<Vector3D>();
+        // The rig's up each frame.
+        public readonly List<Vector3D> Ups = new List<Vector3D>();
+        // The picture as placed, with the rig's ViewUp (roll lag and bank share).
+        public readonly List<MatrixD> Pictures = new List<MatrixD>();
+        // The picture's angle behind its roll target (CameraRig.RollBehind), degrees.
+        public readonly List<double> Behind = new List<double>();
+        // The picture's roll from the rig's up (CameraRig.PictureRoll), degrees.
+        public readonly List<double> Rolls = new List<double>();
 
         public Vector3D CameraSpin(int k) => k < 1 ? Vector3D.Zero : Spin(Views[k - 1], Views[k]);
 
@@ -108,7 +118,13 @@ public class TransitionTests
             run.Hulls.Add(hull);
             run.Shares.Add(run.Rig.ShipShare);
             run.Levels.Add(run.Rig.Level);
-            run.Steering.Add(CameraMath.SteeringRight(run.Rig.SteeringHeading(hull), run.Rig.Up, run.Rig.Heading));
+            run.Rig.SteeringAxes(hull, out var steerRight, out var steerUp);
+            run.Steering.Add(steerRight);
+            run.SteerUps.Add(steerUp);
+            run.Ups.Add(run.Rig.Up);
+            run.Pictures.Add(MatrixD.CreateWorld(Vector3D.Zero, look, run.Rig.ViewUp));
+            run.Behind.Add(run.Rig.RollBehind);
+            run.Rolls.Add(run.Rig.PictureRoll);
             frame++;
         }
 
