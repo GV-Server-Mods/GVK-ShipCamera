@@ -4,6 +4,7 @@ using System.Linq;
 using ClientPlugin;
 using VRageMath;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace GvkShipCamera.Tests;
 
@@ -16,6 +17,10 @@ namespace GvkShipCamera.Tests;
 public class FreeLookRollTests
 {
     private const float Dt = 1f / 60f;
+
+    private readonly ITestOutputHelper output;
+
+    public FreeLookRollTests(ITestOutputHelper output) => this.output = output;
 
     private sealed class Run
     {
@@ -104,10 +109,9 @@ public class FreeLookRollTests
     }
 
     // The look set over the first second (from the default chase), then held while the plane rolls
-    // at 90 degrees a second for 4 seconds, at the default bank share 100 (the picture follows the
-    // whole bank).
-    private static Run Rolling(float look, float lag) =>
-        Fly(Flights.Segments(0.0, (0.0, 0.0, 2.0), (0.0, 90.0, 4.0), (0.0, 0.0, 3.0)), lag, 100f,
+    // at 90 degrees a second for 4 seconds, at a bank share (100, the default, follows the whole bank).
+    private static Run Rolling(float look, float lag, float share = 100f) =>
+        Fly(Flights.Segments(0.0, (0.0, 0.0, 2.0), (0.0, 90.0, 4.0), (0.0, 0.0, 3.0)), lag, share,
             k => k < 10 ? null : k < 70 ? new Vector2((look - CameraTypes.PlaneChaseDefault) / 60f, 0f) : Vector2.Zero);
 
     private static (double Spin, double Change) ScreenSpin(Run run)
@@ -128,22 +132,49 @@ public class FreeLookRollTests
     public static IEnumerable<object[]> RollingCases() =>
         from look in new[] { 60f, 85f, -60f, -85f }
         from lag in new[] { 0.2f, 0.6f }
-        select new object[] { look, lag };
+        from share in new[] { 100f, 50f, 0f }
+        select new object[] { look, lag, share };
 
     // A 90 degree a second roll with the look held 60 or 85 degrees up or down: the picture spins
     // about the view no faster than at roll lag 0 (45 degrees a second at 60, 11 at 85), and the lag
     // smooths that spin by as much as it does looking along the nose (to about half its change at
     // lag 0.2 and a quarter at 0.6). Before, a look moved there during the roll left the picture
-    // spinning 18 to 19 degrees a second at 85.
+    // spinning 18 to 19 degrees a second at 85. At bank share 50 and 0 the same holds against roll
+    // lag 0 at that share (review of PR #10, finding 11).
     [Theory]
     [MemberData(nameof(RollingCases))]
-    public void RollingPlaneWithTheLookHeldStaysGentle(float look, float lag)
+    public void RollingPlaneWithTheLookHeldStaysGentle(float look, float lag, float share)
     {
-        var lagged = ScreenSpin(Rolling(look, lag));
-        var still = ScreenSpin(Rolling(look, 0f));
-        var nose = ScreenSpin(Rolling(CameraTypes.PlaneChaseDefault, lag)).Change / ScreenSpin(Rolling(CameraTypes.PlaneChaseDefault, 0f)).Change;
+        var lagged = ScreenSpin(Rolling(look, lag, share));
+        var still = ScreenSpin(Rolling(look, 0f, share));
+        var nose = ScreenSpin(Rolling(CameraTypes.PlaneChaseDefault, lag, share)).Change / ScreenSpin(Rolling(CameraTypes.PlaneChaseDefault, 0f, share)).Change;
+        output.WriteLine($"spin {lagged.Spin:F1} against {still.Spin:F1}; change {lagged.Change / still.Change:F2} of lag 0's, {nose:F2} along the nose");
         Assert.True(lagged.Spin <= still.Spin + 0.1, $"{lagged.Spin:F1} against {still.Spin:F1} at lag 0");
-        Assert.True(lagged.Spin <= (Math.Abs(look) > 70f ? 11.0 : 45.5), $"{lagged.Spin:F1}");
+        if (share == 100f)
+            Assert.True(lagged.Spin <= (Math.Abs(look) > 70f ? 11.0 : 45.5), $"{lagged.Spin:F1}");
         Assert.True(lagged.Change / still.Change <= nose + 0.02, $"{lagged.Change / still.Change:F2} of lag 0's change, {nose:F2} along the nose");
+    }
+
+    public static IEnumerable<object[]> SweepCases() =>
+        from lag in new[] { 0.2f, 0.6f }
+        from share in new[] { 100f, 50f, 0f }
+        select new object[] { lag, share };
+
+    // Free look swept up, down and side to side while the plane rolls at 90 degrees a second (review
+    // of PR #10, finding 11). The look's own motion spins the picture at roll lag 0 too (120 degrees a
+    // second here at bank share 100). The lag catches up what it carried as the look leaves the nose,
+    // which adds at most a third of the plane's roll to that spin (21 at lag 0.2, 27 at 0.6), and it
+    // never makes the spin change faster in a frame than at roll lag 0.
+    [Theory]
+    [MemberData(nameof(SweepCases))]
+    public void SweepingFreeLookWhileRollingStaysUnderThePlanesRoll(float lag, float share)
+    {
+        Func<int, Vector2?> sweep = k => k < 60 ? null : new Vector2((float)(2.5 * Math.Sin(k / 30.0)), (float)(2.0 * Math.Cos(k / 45.0)));
+        Run Roll(float l) => Fly(Flights.Segments(0.0, (0.0, 0.0, 1.0), (0.0, 90.0, 5.0), (0.0, 0.0, 2.0)), l, share, sweep);
+        var lagged = ScreenSpin(Roll(lag));
+        var still = ScreenSpin(Roll(0f));
+        output.WriteLine($"spin {lagged.Spin:F1} (lag 0 {still.Spin:F1}), change {lagged.Change:F2} (lag 0 {still.Change:F2})");
+        Assert.True(lagged.Spin <= still.Spin + 30.0, $"{lagged.Spin:F1} against {still.Spin:F1} at lag 0");
+        Assert.True(lagged.Change <= still.Change + 0.1, $"{lagged.Change:F2} against {still.Change:F2} at lag 0");
     }
 }
