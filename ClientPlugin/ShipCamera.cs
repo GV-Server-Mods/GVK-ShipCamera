@@ -412,6 +412,10 @@ internal static class ShipCamera
         var full = MyGuiManager.GetFullscreenRectangle();
         var safe = MyGuiManager.GetSafeFullscreenRectangle();
         var hud = MyGuiManager.GetHudSize();
+        // Review of PR #10, 2026-12-14: a window with no size (minimised) has nothing to divide by.
+        if (safe.Width <= 0 || safe.Height <= 0 || hud.X <= 0f || hud.Y <= 0f)
+            return;
+
         var position = new Vector2(crosshair.Position.X * (full.Width / safe.Width) / hud.X,
             crosshair.Position.Y * (full.Height / safe.Height) / hud.Y + ShipUpLabelDrop);
         if (MyVideoSettingsManager.IsTripleHead())

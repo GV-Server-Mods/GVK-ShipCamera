@@ -47,9 +47,26 @@ public static class HorizonPatch
         }
     }
 
-    // The ship-up marker draws with the HUD's horizon, so it shows and hides with the HUD.
+    private static bool failed;
+
+    // The ship-up marker draws with the HUD's horizon, so it shows and hides with the HUD. An error
+    // turns the marker off and logs once, so it can never break the game's HUD draw.
     [HarmonyPostfix]
-    public static void Postfix() => ShipCamera.DrawShipUpIndicator();
+    public static void Postfix()
+    {
+        if (failed)
+            return;
+
+        try
+        {
+            ShipCamera.DrawShipUpIndicator();
+        }
+        catch (Exception e)
+        {
+            failed = true;
+            MyLog.Default.Error($"{Plugin.Name}: ship-up marker turned off after an error: {e}");
+        }
+    }
 }
 
 [HarmonyPatch(typeof(MyThirdPersonSpectator))]
