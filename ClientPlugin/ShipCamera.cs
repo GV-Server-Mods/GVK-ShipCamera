@@ -208,7 +208,10 @@ internal static class ShipCamera
     }
 
     // The player's camera settings with the tags in use on top (CockpitTags.Apply).
-    private static CameraValues Values() => CockpitTags.Apply(new CameraValues
+    private static CameraValues Values() => CockpitTags.Apply(PlayerValues(), tags, Config.UseCockpitTags);
+
+    // The player's own saved camera settings, without any tag.
+    private static CameraValues PlayerValues() => new CameraValues
     {
         Type = Config.CameraType,
         InvertedView = Config.InvertedView,
@@ -219,7 +222,52 @@ internal static class ShipCamera
         PositionLag = Config.PositionLag,
         PitchMin = Config.PitchMin,
         PitchMax = Config.PitchMax,
-    }, tags, Config.UseCockpitTags);
+    };
+
+    // Owner, 2026-12-14: the settings button. Writes the player's own settings (never the tags in use,
+    // which would copy a cockpit's tags onto itself) into the Custom Data of the seat they sit in,
+    // through the setter the terminal's Custom Data window uses, which syncs to the server. The server
+    // checks ownership and kicks a client that fails it (MyReplicableRightsValidator.HasRights), so the
+    // same check runs here first: HasLocalPlayerAccess is owner, faction share or no owner, or an admin
+    // using terminals.
+    // Owner, 2026-12-14: when it can't write (not seated, no access, Custom Data full) it copies the
+    // section to the clipboard instead, to paste into a cockpit's Custom Data later.
+    public static void SaveSettingsToCockpit()
+    {
+        if (!(MySession.Static?.ControlledEntity is MyCockpit seat) || seat.Closed)
+        {
+            CopyInstead("Rover Camera: settings copied to the clipboard, paste them into a cockpit's Custom Data", false);
+            return;
+        }
+
+        if (!seat.HasLocalPlayerAccess())
+        {
+            CopyInstead("Rover Camera: you can't edit this cockpit's Custom Data, so the settings were copied to the clipboard", true);
+            return;
+        }
+
+        var result = CockpitTags.Write(seat.CustomData, PlayerValues(), out var text);
+        if (result == CockpitTags.WriteResult.TooLong)
+        {
+            CopyInstead("Rover Camera: this cockpit's Custom Data is too full, so the settings were copied to the clipboard", true);
+            return;
+        }
+
+        if (result == CockpitTags.WriteResult.Written)
+            seat.CustomData = text;
+
+        MyAPIGateway.Utilities.ShowNotification(Config.UseCockpitTags
+            ? "Rover Camera: settings saved to this cockpit"
+            : "Rover Camera: settings saved to this cockpit; cockpit tags are switched off in Settings", NoteMs);
+    }
+
+    // The game's own clipboard call (the text boxes' copy uses it): it sets the clipboard from its own
+    // STA thread, as Windows requires, and waits for it.
+    private static void CopyInstead(string note, bool refused)
+    {
+        MyClipboardHelper.SetClipboard(CockpitTags.ClipboardText(PlayerValues()));
+        MyAPIGateway.Utilities?.ShowNotification(note, refused ? NoteMs * 2 : NoteMs, refused ? MyFontEnum.Red : MyFontEnum.White);
+    }
 
     // Replaces MyThirdPersonSpectator.Update; returns false to let vanilla run.
     public static bool Tick(MyThirdPersonSpectator spectator)

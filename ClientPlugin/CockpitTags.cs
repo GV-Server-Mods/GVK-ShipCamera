@@ -288,6 +288,137 @@ public static class CockpitTags
     }
 
     public static string BadKeyNote(string key) => "Rover Camera: cockpit tag \"" + key + "\" not understood, ignored";
+
+    public enum WriteResult
+    {
+        // text is the new Custom Data.
+        Written,
+        // The section already reads as these settings: leave the text alone.
+        Unchanged,
+        // The text is past the game's limit, or would be with the section: the game would cut it short.
+        TooLong,
+    }
+
+    // Owner, 2026-12-14: the settings button writes the player's own camera settings into the seat's
+    // Custom Data. Only the first [ShipCamera] or [RoverCamera] section is replaced, keeping its header;
+    // every other byte stays, other sections, free text and a "---" line included, and the text's line
+    // endings are kept. Without a section, a new [ShipCamera] goes at the end after a blank line (before
+    // a "---" line, where MyIni's free text starts). Writing the result again gives the same text.
+    public static WriteResult Write(string current, in CameraValues player, out string text)
+    {
+        current = current ?? string.Empty;
+        text = current;
+        if (current.Length > TextLimit)
+            return WriteResult.TooLong;
+
+        var newline = current.IndexOf("\r\n", StringComparison.Ordinal) >= 0 ? "\r\n" : "\n";
+        Find(current, out var headerStart, out var headerStop, out var sectionStop, out var dashes);
+
+        string header;
+        if (headerStart >= 0)
+            header = current.Substring(headerStart, headerStop - headerStart);
+        else
+            header = "[ShipCamera]";
+
+        var section = header + newline + Body(player, newline);
+        var existing = Parse(current);
+        if (existing.Found && existing.BadKey == null && Same(existing, Parse(section)))
+            return WriteResult.Unchanged;
+
+        if (headerStart >= 0)
+            text = current.Substring(0, headerStart) + section + current.Substring(sectionStop);
+        else
+        {
+            var at = dashes >= 0 ? dashes : current.Length;
+            var before = current.Substring(0, at);
+            if (before.Length > 0 && !before.EndsWith("\n", StringComparison.Ordinal))
+                before += newline;
+            if (before.Length > 0 && !EndsWithBlankLine(before))
+                before += newline;
+            var after = current.Substring(at);
+            text = before + section + (after.Length > 0 ? newline : string.Empty) + after;
+        }
+
+        if (text.Length > TextLimit)
+        {
+            text = current;
+            return WriteResult.TooLong;
+        }
+
+        return WriteResult.Written;
+    }
+
+    // Owner, 2026-12-14: the section alone, for the clipboard when the button can't write (not seated, no
+    // access, Custom Data full). Windows line breaks: the game's Custom Data window turns them into its
+    // own when pasted (MyGuiControlMultilineText.PasteText).
+    public static string ClipboardText(in CameraValues player) => "[ShipCamera]\r\n" + Body(player, "\r\n");
+
+    // The section's keys, one a line, each in the form Parse reads.
+    public static string Body(in CameraValues v, string newline) =>
+        "profile=" + (CameraTypes.Known(v.Type) == CameraType.Plane ? "plane" : "rover") + newline
+        + "inverted=" + (v.InvertedView ? "on" : "off") + newline
+        + "noseup=" + Text(v.NoseUp) + newline
+        + "nosedown=" + Text(v.NoseDown) + newline
+        // Parse needs closest <= farthest; the sliders allow the other way round.
+        + "zoom=" + Text(Math.Min(v.ZoomMin, v.ZoomMax)) + "-" + Text(v.ZoomMax) + newline
+        + "lag=" + Text(v.PositionLag) + newline
+        + "look=" + Text(v.PitchMin) + "," + Text(v.PitchMax) + newline;
+
+    private static string Text(float value) => value.ToString("R", CultureInfo.InvariantCulture);
+
+    // The first section of ours, found as Parse finds it: its header line (without its line break),
+    // and where the section's last non-blank line ends, line break included, so blank lines before
+    // the next section stay. dashes: the first "---" line, when there is no section of ours.
+    private static void Find(string text, out int headerStart, out int headerStop, out int sectionStop, out int dashes)
+    {
+        headerStart = headerStop = sectionStop = dashes = -1;
+        for (var pos = 0; pos < text.Length;)
+        {
+            var lineEnd = text.IndexOf('\n', pos);
+            var next = lineEnd < 0 ? text.Length : lineEnd + 1;
+            var start = pos;
+            var stop = lineEnd < 0 ? text.Length : lineEnd;
+            var lineStart = pos;
+            pos = next;
+            Trim(text, ref start, ref stop);
+            if (start == stop)
+                continue;
+
+            var isDashes = stop - start == 3 && string.CompareOrdinal(text, start, "---", 0, 3) == 0;
+            if (headerStart < 0)
+            {
+                if (text[start] == '[' && IsOurSection(text, start, stop))
+                {
+                    headerStart = lineStart;
+                    headerStop = lineEnd < 0 ? text.Length : lineEnd > 0 && text[lineEnd - 1] == '\r' ? lineEnd - 1 : lineEnd;
+                    sectionStop = next;
+                }
+                else if (isDashes && dashes < 0)
+                    dashes = lineStart;
+                continue;
+            }
+
+            if (text[start] == '[' || isDashes)
+                break;
+            sectionStop = next;
+        }
+
+        if (headerStart >= 0)
+            dashes = -1;
+    }
+
+    private static bool EndsWithBlankLine(string text) =>
+        text.EndsWith("\n\n", StringComparison.Ordinal) || text.EndsWith("\n\r\n", StringComparison.Ordinal);
+
+    // The same settings: every key set, to the same value.
+    private static bool Same(in Tags a, in Tags b) =>
+        a.HasType == b.HasType && a.Type == b.Type
+        && a.HasInverted == b.HasInverted && a.Inverted == b.Inverted
+        && a.HasNoseUp == b.HasNoseUp && a.NoseUp == b.NoseUp
+        && a.HasNoseDown == b.HasNoseDown && a.NoseDown == b.NoseDown
+        && a.HasZoom == b.HasZoom && a.ZoomMin == b.ZoomMin && a.ZoomMax == b.ZoomMax
+        && a.HasLag == b.HasLag && a.Lag == b.Lag
+        && a.HasLook == b.HasLook && a.LookDown == b.LookDown && a.LookUp == b.LookUp;
 }
 
 // Keeps one block's last Custom Data text and its tags. Read reparses only when the block or the text

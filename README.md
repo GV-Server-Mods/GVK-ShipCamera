@@ -32,7 +32,11 @@ Switching the type while seated eases: the view turns between the level camera a
 
 ## Cockpit tags
 
-A builder can set the camera for a vehicle in its cockpit's **Custom Data**, so a plane flies with the plane camera and a rover with the rover camera without each player changing settings. Paste this into the cockpit's Custom Data and keep the lines you want:
+A builder can set the camera for a vehicle in its cockpit's **Custom Data**, so a plane flies with the plane camera and a rover with the rover camera without each player changing settings.
+
+The easy way: set the camera up the way you like it in Settings, sit in the cockpit, and press **Save my settings to this cockpit** at the bottom of Settings. It writes your own settings as the section below, with every key in the table, and replaces only an existing `[ShipCamera]` or `[RoverCamera]` section; everything else in the Custom Data stays as it was. Not seated, without access to the cockpit, or with its Custom Data too full, it copies the section to the clipboard instead, to paste into a cockpit's Custom Data later.
+
+By hand, paste this into the cockpit's Custom Data and keep the lines you want:
 
 ```ini
 [ShipCamera]
