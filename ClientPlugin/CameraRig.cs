@@ -207,14 +207,16 @@ public sealed class CameraRig
 
     // The roll's state (Roll): the eased settings and their rates; the roll lag follow's angle
     // behind its target about the look line (degrees, target minus camera), its roll speed (degrees a
-    // second) and the share of it shown; last frame's target and the follow's up.
+    // second) and the share of it shown; last frame's target; this frame's look line before the
+    // camera aimed it (AimMain), and whether it did.
     private Eased rollLag;
     private Eased lagShown;
     private Eased calmBank;
     private double lagAngle;
     private double rollSpeed;
     private Vector3D lastRollTarget;
-    private Vector3D lastFollowUp;
+    private Vector3D unaimedLook;
+    private bool aimed;
     private bool rollStarted;
 
     // The picture's up: Up seen across the look line, rolled by bank share and roll lag in the plane
@@ -247,6 +249,7 @@ public sealed class CameraRig
         noseFollowedLast = noseFollowed && !(input.Fresh || input.Take);
         noseFollowed = false;
         var s = input.Settings;
+        aimed = false;
         var wasOnPlanet = onPlanet;
         onPlanet = input.OnPlanet;
         if (onPlanet)
@@ -339,7 +342,6 @@ public sealed class CameraRig
     private void Roll(Settings s, bool fresh, float dt)
     {
         var look = CameraMath.Direction(Heading, Up, Pitch);
-        var baseUp = Vector3D.Normalize(Up - look * Vector3D.Dot(Up, look));
         // A switch of camera type eases the lag's share of the picture, not the lag: a lag eased to
         // nothing would stiffen the follow, and the picture would snap up to the plane. Out of the
         // plane camera the follow keeps its lag while its share fades.
@@ -351,15 +353,22 @@ public sealed class CameraRig
         var lag = rollLag.Value;
         var shown = lagShown.Value;
 
-        var offset = calm > 0f ? -calm * BankWeight(look, baseUp, out var bank) * bank : 0.0;
-        var target = Rotate(baseUp, look, offset);
+        var target = RollTarget(look, calm, out var offset);
         if (fresh || !rollStarted || dt <= 0f)
             rollSpeed = lagAngle = 0.0;
         else
         {
-            var turned = RollAngle(lastRollTarget, target, look);
+            // Owner, 2026-12-14: the lag follows only the roll the ship gives the picture, measured
+            // along the look line as it was before the camera aimed it this frame. Aiming (free look,
+            // the chase) turns the target about the look line too, by the look's turn about the up
+            // times the sine of its pitch, and the lag trailed that: 29 to 44 degrees of tilt off the
+            // camera at lag 0.2 to 0.6, looking up and turning the look with the ship still. During a
+            // loop turn or a switch of camera type the blend moves the look, so all of it counts.
+            var turned = aimed
+                ? RollAngle(lastRollTarget, RollTarget(unaimedLook, calm, out _), unaimedLook)
+                : RollAngle(lastRollTarget, target, look);
             if (lag > 0f && shown > 0f)
-                FollowRoll(RollAngle(lastFollowUp, lastRollTarget, look), turned / dt, lag, dt);
+                FollowRoll(lagAngle, turned / dt, lag, dt);
             else
             {
                 lagAngle = 0.0;
@@ -371,8 +380,16 @@ public sealed class CameraRig
         ViewUp = RollBehind == 0.0 ? target : Rotate(target, look, -RollBehind);
         PictureRoll = offset - RollBehind;
         lastRollTarget = target;
-        lastFollowUp = lagAngle == 0.0 ? target : Rotate(target, look, -lagAngle);
         rollStarted = true;
+    }
+
+    // The picture's roll target for a look line: the camera's up seen across it, turned by the bank
+    // share's offset (degrees).
+    private Vector3D RollTarget(Vector3D look, float calm, out double offset)
+    {
+        var baseUp = Vector3D.Normalize(Up - look * Vector3D.Dot(Up, look));
+        offset = calm > 0f ? -calm * BankWeight(look, baseUp, out var bank) * bank : 0.0;
+        return Rotate(baseUp, look, offset);
     }
 
     // How much of the bank share applies: all of it with the look line and the bank clear of
@@ -533,6 +550,8 @@ public sealed class CameraRig
         else
             target = CameraMath.Flatten(hull.Forward, Up, Heading);
 
+        unaimedLook = CameraMath.Direction(Heading, Up, Pitch);
+        aimed = true;
         Aim(ref Heading, ref Pitch, Up, target, CameraMath.PitchOf(hull.Forward, Up), input, true, dt);
     }
 
