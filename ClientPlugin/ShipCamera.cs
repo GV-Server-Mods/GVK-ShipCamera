@@ -292,6 +292,9 @@ internal static class ShipCamera
         values = Values();
         var plane = PlaneCamera;
         planeShare = CameraTypes.StepShare(planeShare, plane, Dt, snap);
+        // Review of PR #10, 2026-12-14: a live tag edit or Use cockpit tags switched on can narrow the
+        // zoom range while seated; the zoom follows at once, as when sitting.
+        zoom = MathHelper.Clamp(zoom, values.ZoomMin, values.ZoomMax);
         framing = CameraTypes.Mix(new CameraTypes.Framing { PivotLevel = Config.PivotLevel, ChasePitch = Config.ChasePitch, LookUpFraming = Config.LookUpFraming },
             CameraTypes.PlaneFraming(Config.PlanePivotLevel, Config.PlaneChasePitch), planeShare);
         rig.Step(Input(controlled, gravity, snap, take, plane), Dt);
@@ -426,7 +429,10 @@ internal static class ShipCamera
             ShipUpColor * alpha, MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_CENTER, useFullClientArea: true);
     }
 
-    // Drops every grid reference, so a closed world's grids aren't kept alive after it unloads.
+    // Drops every grid reference, so a closed world's grids aren't kept alive after it unloads, and
+    // the state of the last seat. Review of PR #10, 2026-12-14: the collision sphere is released here,
+    // with the world, not when the plugin is disposed: the game shuts Havok down before it disposes
+    // plugins (MySandboxGame.EndLoop, then Dispose), and the next world makes a new one.
     public static void Reset()
     {
         cockpit = null;
@@ -437,7 +443,14 @@ internal static class ShipCamera
         mainTags.Clear();
         badKeyNotes.Clear();
         tags = default;
+        tagsFromMain = false;
+        pendingLook = Vector2.Zero;
         bankHold.Forget();
+        if (hasSphere)
+        {
+            hasSphere = false;
+            sphere.RemoveReference();
+        }
     }
 
     // Reads the tags in use: the seat's when its Custom Data has the section, else those of the
@@ -511,6 +524,8 @@ internal static class ShipCamera
         grid = null;
         groupGrids.Clear();
         attachedGrids.Clear();
+        tagsFromMain = false;
+        pendingLook = Vector2.Zero;
         bankHold.Forget();
     }
 
