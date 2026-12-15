@@ -8,8 +8,8 @@ using Xunit;
 namespace GvkShipCamera.Tests;
 
 // Review of PR #10 (2026-12-14): state carried across a seat change, a switch of camera type or the
-// gravity edge. Findings 4 (roll lag after a rover seat) and 5 (INVERTED VIEW on leaving the plane
-// camera).
+// gravity edge. Findings 4 (roll lag after a rover seat), 5 (INVERTED VIEW on leaving the plane
+// camera) and 6 (the plane camera at the gravity edge).
 public class SwitchStateTests
 {
     private const float Dt = 1f / 60f;
@@ -84,5 +84,41 @@ public class SwitchStateTests
         for (var k = 1; k < run.Shares.Count; k++)
             Assert.True(Math.Abs(run.Shares[k] - run.Shares[k - 1]) <= Dt / CameraMath.ManeuverCutSeconds * 1.5f + 1e-4f,
                 $"frame {k}: the label jumped from {run.Shares[k - 1]:F2} to {run.Shares[k]:F2}");
+    }
+
+    public static IEnumerable<object[]> EdgeCases() =>
+        from crossing in new[] { "into space (0.05 g)", "onto a planet (0.25 g)" }
+        from look in new[] { false, true }
+        select new object[] { crossing, look };
+
+    // The plane camera keeps the plane's up on planets and in space, so crossing the gravity edge
+    // changes nothing: the view is exactly that of a flight that never crossed, the pitch trail keeps
+    // running and free look keeps turning with the ship.
+    [Theory]
+    [MemberData(nameof(EdgeCases))]
+    public void ThePlaneCameraIgnoresTheGravityEdge(string crossing, bool look)
+    {
+        var intoSpace = crossing.StartsWith("into space");
+        TransitionTests.Run Fly(bool crosses) => TransitionTests.Fly(Flights.Segments(20.0, (30.0, 0.0, 2.0), (-20.0, 60.0, 2.0), (40.0, -30.0, 2.0)), adjust: (frame, input) =>
+        {
+            input = Plane(input, true);
+            input.Settings.CalmBank = CameraTypes.CalmBank(100f);
+            input.Settings.RollLag = 0.2f;
+            var planet = crosses ? (intoSpace ? frame < 120 : frame >= 120) : intoSpace;
+            input.OnPlanet = planet;
+            input.GravityUp = planet ? Vector3D.Up : input.Hull.Up;
+            input.FreeLook = look && frame >= 90 && frame < 200;
+            input.Look = input.FreeLook ? new Vector2(0.5f, 1f) : Vector2.Zero;
+            return input;
+        });
+
+        var crossed = Fly(true);
+        var never = Fly(false);
+        for (var k = 0; k < crossed.Pictures.Count; k++)
+        {
+            var a = crossed.Pictures[k];
+            var b = never.Pictures[k];
+            Assert.True((a.Forward - b.Forward).Length() < 1e-9 && (a.Up - b.Up).Length() < 1e-9, $"frame {k}: the view moved at the edge");
+        }
     }
 }

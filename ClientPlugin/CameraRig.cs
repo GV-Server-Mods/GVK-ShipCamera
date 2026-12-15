@@ -285,7 +285,10 @@ public sealed class CameraRig
 
             AimMain(input, hull, dt);
         }
-        else if (onPlanet != wasOnPlanet || Easing)
+        // Review of PR #10, 2026-12-14: the plane camera, settled on the ship's up, uses that up on
+        // both sides of the gravity edge, so it crosses with no ease: the ease stopped the pitch trail
+        // and held free look still in the world for a second.
+        else if (onPlanet != wasOnPlanet && !(plane && progress >= 1f && !Easing) || Easing)
         {
             // The gravity edge: the up eases between gravity's and the ship's, and the view holds
             // still in the world while it does. A loop turn under way ends where it stands.
