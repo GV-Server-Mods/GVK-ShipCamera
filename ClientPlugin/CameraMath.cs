@@ -490,6 +490,66 @@ public static class CameraMath
         return (float)MathHelper.ToDegrees(Math.Atan2(Vector3D.Dot(Vector3D.Cross(from, to), right), Vector3D.Dot(from, to)));
     }
 
+    // Owner, 2026-12-14: speed pull-back (plane camera). At speed the camera sits farther back so the
+    // plane and the way ahead stay in view. The setting is how much farther, in percent of the
+    // camera's distance, at the world's top speed for the grid's size (MyGridPhysics: the
+    // environment's SmallShipMaxSpeed or LargeShipMaxSpeed). Nothing below PullBackStartShare of that
+    // speed, a smoothstep from there to the top speed. The share then follows with a critically
+    // damped follow over PullBackSeconds (63% of a sudden change in 1.1 s, 90% in 1.9 s), so a boost or a stall never snaps the camera. Distance only: the view's direction, and so
+    // the aim and the steering, never change.
+    public const float PullBackStartShare = 0.25f;
+    public const float PullBackSeconds = 1f;
+    public const float PullBackMax = 100f;
+    // When the world's top speed can't be read: the game's default for both grid sizes.
+    public const float PullBackFallbackSpeed = 100f;
+
+    // The share of the distance to add for a speed in metres a second (any frame: SE's planets don't
+    // move, so the world's frame is the planet's), 0 to percent / 100.
+    public static double PullBackTarget(double speed, double topSpeed, float percent)
+    {
+        if (!(percent > 0f) || !(speed > 0.0))
+            return 0.0;
+        if (!(topSpeed > 1.0) || double.IsInfinity(topSpeed))
+            topSpeed = PullBackFallbackSpeed;
+
+        var start = topSpeed * PullBackStartShare;
+        var t = MathHelper.Clamp((speed - start) / (topSpeed - start), 0.0, 1.0);
+        return Math.Min(percent, PullBackMax) / 100.0 * t * t * (3.0 - 2.0 * t);
+    }
+
+    // One step of the share toward target, as SmoothShape; snap jumps to it. A steady target gives
+    // back exactly that target, so at 0 the share stays exactly 0.
+    public static double StepPullBack(ref Smoothed share, double target, float dt, bool snap)
+    {
+        if (snap || dt <= 0f || (share.Value == target && share.Rate == 0.0))
+        {
+            share.Value = target;
+            share.Rate = 0.0;
+            return target;
+        }
+
+        var omega = 2.0 / PullBackSeconds;
+        var x = omega * dt;
+        var decay = 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x);
+        var gap = share.Value - target;
+        var push = (share.Rate + omega * gap) * dt;
+        share.Rate = (share.Rate - omega * push) * decay;
+        share.Value = Math.Max(0.0, target + (gap + push) * decay);
+        // Settled (within a hundredth of a millimetre at 10 metres): exactly the target.
+        if (Math.Abs(share.Value - target) < 1e-6 && Math.Abs(share.Rate) < 1e-5)
+        {
+            share.Value = target;
+            share.Rate = 0.0;
+        }
+
+        return share.Value;
+    }
+
+    // The camera's distance with the pull-back share added, up to maxDistance (never below the
+    // distance without it). Without a share it is the distance, exactly.
+    public static double PulledBack(double distance, double share, double maxDistance) =>
+        share > 0.0 ? Math.Min(distance * (1.0 + share), Math.Max(distance, maxDistance)) : distance;
+
     // Scroll up zooms in. The zoom is a multiple of the grid size.
     public static float Zoom(float zoom, int wheelDelta, float min, float max)
     {

@@ -30,10 +30,13 @@ The cockpit stays the game's camera controller, so WeaponCore's reticle, click-t
 
 Two settings calm the plane camera's roll. They change only how the picture rolls, never where the camera looks; the mouse follows the picture.
 
-- **Plane: roll lag** (0.2 s): how late the camera banks after the plane. A steady roll leaves the picture that many seconds behind, and it settles without swinging past the plane (within a degree 0.23 s after a roll stops at 0.2 s, 1.1 s at 0.6 s). It never falls more than about 45° behind: a fast roll stiffens the follow. 0 banks with the plane at once. The mouse turns with the picture, so a pull-up made during a roll still goes up the screen; while the picture catches up after a roll, so do the mouse's axes (up to 17° behind the wings at 0.2 s in a 90°-a-second roll).
+- **Plane: roll lag** (0.2 s): how late the camera banks after the plane. A steady roll leaves the picture that many seconds behind, and it settles without swinging past the plane (within a degree 0.23 s after a roll stops at 0.2 s, 1.1 s at 0.6 s). It never falls more than about 45° behind: a fast roll stiffens the follow. 0 banks with the plane at once. The mouse turns with the picture, so a pull-up made during a roll still goes up the screen; while the picture catches up after a roll, so do the mouse's axes (up to 17° behind the wings at 0.2 s in a 90°-a-second roll). With a flight assist script, keep it low or at 0: the script rolls the plane on its own, and the lag tilts the view against the plane's controls while it does (up to 7° at 0.2 s).
 - **Plane: bank share** (100%): how much of the plane's bank, measured against the horizon, the camera copies; lower is calmer. At 75% a 60° turn shows 45° on screen; 0% keeps the horizon level. The mouse steers by the picture at every share, so a pull-up always goes up the screen: at 100% it tightens a banked turn, and the lower the share, the more it climbs toward the sky instead (in a 60° bank, half the pull climbs at 100% and nearly all of it at 0%). It works on planets only: in space there is no horizon, so the camera copies the whole bank. It fades to the whole bank as the view nears straight up or down (from 45° to 80° above or below the horizon) and as the plane rolls from 45° of bank to upside down, so loops, split-Ss, knife edges and climbs never flip. Through that fade the picture rolls faster than the plane: up to 1.35 times at 75%, 1.7 at 50% and 2.2 at 0%.
+- **Flight assist scripts: keep bank share at 100%.** A script that flies the plane through gyro override (WW2-style flight assists, for example) reads the mouse in the plane's own axes, and the plugin's camera-relative steering steps aside while it runs (**On Unless Gyro Override**). Those axes match the picture only at 100%. Lower, the picture leaves out part of the bank the script rolls into a turn, so a pull-up looks tilted by that part: up to 67° at 0% in the script's 80° turn, 33° at 50%. With **Camera-relative steering** Off the same holds. Lower bank share suits camera-relative steering with no such script.
 
 Roll lag 0 and bank share 100% are the plane camera without them. A change of either eases over about a second.
+
+**Plane: speed pull-back** (0%, off): at speed the camera sits farther back, so the plane and the way ahead stay in view. The setting is how much farther at the world's top speed for the grid's size (the server's small or large ship speed limit, 100 m/s in an unmodded world), as a share of the camera's distance: at 50% a camera 24 m back sits 36 m back at top speed, at 100% 48 m. Nothing happens below a quarter of the top speed; from there it grows on an S-curve to the full share at top speed (at half the top speed: 27 m at 50%, 30 m at 100%). Speed is measured in the world's frame, which on a planet is the planet's. The distance eases toward its target over a second or two (63% of a sudden change in 1.1 s, 90% in 1.9 s), so a boost or a stall never jerks the camera. It adds to the zoom and can go past **Farthest zoom**, up to twice the zoom's distance and never past 200 m. The ground floor and the collision cast work at the larger distance. Only the distance changes: where the camera looks, the aim and the steering are the same. It works in the plane camera only.
 
 Switching the type while seated eases: the view turns between the level camera and the ship camera as it does for a loop (one second, a little longer with a big roll to make), and the pivot and chase angle ease over the same second. Nothing flips. Switched to Plane during a loop, the INVERTED VIEW label fades out over a second.
 
@@ -56,6 +59,7 @@ lag=0.1
 look=-45,80
 rolllag=0.1
 bank=50
+pullback=25
 ```
 
 | Key | Value | Sets |
@@ -69,11 +73,12 @@ bank=50
 | `look` | down,up, such as `-45,80` | Look down limit (-89 to 0) and Look up limit (0 to 89) |
 | `rolllag` | seconds, 0 to 0.6 | Plane: roll lag, but only lower than the player's own |
 | `bank` | percent, 0 to 100 (`50` or `50%`) | Plane: bank share, but only lower than the player's own |
+| `pullback` | percent, 0 to 100 (`30` or `30%`) | Plane: speed pull-back, but only lower than the player's own |
 
 - The header names the two profiles you can type. Section name, keys and words such as `plane` and `on` are read in any capital letters (`[ROVER/PLANE CAMERA]`, `Profile=PLANE`, `Inverted=On`), and spaces around the slash are fine. The older names `[ShipCamera]` and `[RoverCamera]` still work.
 - The section sits beside other sections, such as a programmable block script's; only this one is read, up to the next `[section]` or a `---` line. Lines starting with `;` are comments; `#` works too, but a script that reads the whole Custom Data with the game's INI reader stops at a `#` line, so use `;`.
 - Values outside a setting's range are pulled in to its slider's range. A key the plugin doesn't know, or a value it can't read, is skipped; a red note names the first one, once per cockpit until its Custom Data changes.
-- Tags never change a player's controls: the mouse mode, the `/` key, Vanilla and camera-relative steering stay the player's. Position lag, roll lag and bank share can be lowered but never raised past the player's setting, so a vehicle can't make anyone motion sick. Every setting a tag doesn't set is the player's.
+- Tags never change a player's controls: the mouse mode, the `/` key, Vanilla and camera-relative steering stay the player's. Position lag, roll lag, bank share and speed pull-back can be lowered but never raised past the player's setting, so a vehicle can't make anyone motion sick. So a builder can't raise `bank` to 100% for pilots who fly the vehicle with a flight assist script; those pilots set **Plane: bank share** to 100% themselves. Every setting a tag doesn't set is the player's.
 - The plugin reads the seat you sit in. A seat without the section (a passenger seat, say) uses the tags of the cockpit flying the grid, or of the grid's Main Cockpit while nobody flies it, so one tagged main cockpit covers the whole vehicle. Passenger seats still use mouse on camera. Remote control is not driven by the plugin, so its tags do nothing.
 - Sitting in a tagged cockpit shows a note such as **Rover Camera: plane profile (cockpit)**. An edit while you sit, by hand or by a programmable block, applies within a second; a change of profile eases over one second, as switching Camera type does.
 - **Use cockpit tags** in Settings (on by default) turns all this off: your own settings everywhere.
@@ -133,7 +138,8 @@ Pivot level, Look-up framing, Chase angle and the Inverted view settings apply t
 | Plane: pivot level | 25% | the plane sits lower on screen; 100% is the roof, 150% half its height above it | the plane is centred; 0% is the centre of mass |
 | Plane: chase angle | -7° | camera level with the flight line, where the plane hides the way ahead; above 0° it looks up | camera higher, looking down on the plane |
 | Plane: roll lag | 0.2 s | the picture banks in later and softer after a roll, to 0.6 s | banks with the plane sooner; 0 is at once |
-| Plane: bank share | 100% | the picture banks more with the plane; 100% is the whole bank | calmer, the horizon nearer level, and a pull-up climbs more than it turns; 0% keeps it level |
+| Plane: bank share | 100% | the picture banks more with the plane; 100% is the whole bank (keep it there with a flight assist script) | calmer, the horizon nearer level, and a pull-up climbs more than it turns; 0% keeps it level |
+| Plane: speed pull-back | 0% (off) | the camera sits farther back at speed: 100% is twice as far at top speed | nearer at speed; 0% is off |
 
 ## Build
 

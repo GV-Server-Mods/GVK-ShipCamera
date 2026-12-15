@@ -45,6 +45,12 @@ public static class CameraTypes
     public const float BankShareMax = 100f;
     public const float BankShareDefault = 100f;
 
+    // Owner, 2026-12-14: speed pull-back (CameraMath.PullBackTarget), off by default.
+    public const float PullBackDefault = 0f;
+
+    // Pull-back in percent kept in the slider's range; NaN is none.
+    public static float PullBackIn(float percent) => InRange(percent, 0f, CameraMath.PullBackMax, 0f);
+
     // Roll lag in seconds kept in the slider's range; NaN is no lag.
     public static float RollLagIn(float seconds) => InRange(seconds, 0f, RollLagMax, 0f);
 

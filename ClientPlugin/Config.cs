@@ -55,6 +55,8 @@ public class Config : INotifyPropertyChanged
     // Owner, 2026-12-14: roll lag and bank share (CameraTypes.RollLagDefault, BankShareDefault).
     private float planeRollLag = CameraTypes.RollLagDefault;
     private float planeBankShare = CameraTypes.BankShareDefault;
+    // Owner, 2026-12-14: speed pull-back, off by default (CameraMath.PullBackTarget).
+    private float planePullBack = CameraTypes.PullBackDefault;
 
     #endregion
 
@@ -257,18 +259,25 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref planeChasePitch, value);
     }
 
-    [Slider(0f, CameraTypes.RollLagMax, 0.05f, label: "Plane: roll lag", description: "Plane camera. How late the camera banks after your plane.\nHigher lets the picture roll in softly behind a snap roll;\n0 banks with the plane at once.\nThe camera never falls more than about 45° behind.\nWith camera-relative steering the mouse follows the picture", unit: "s")]
+    [Slider(0f, CameraTypes.RollLagMax, 0.05f, label: "Plane: roll lag", description: "Plane camera. How late the camera banks after your plane.\nHigher lets the picture roll in softly behind a snap roll;\n0 banks with the plane at once.\nThe camera never falls more than about 45° behind.\nWith camera-relative steering the mouse follows the picture.\nWith a flight assist script, keep it low or at 0: the lag\ntilts the view while the script rolls the plane", unit: "s")]
     public float PlaneRollLag
     {
         get => planeRollLag;
         set => SetField(ref planeRollLag, value);
     }
 
-    [Slider(0f, CameraTypes.BankShareMax, 5f, label: "Plane: bank share", description: "Plane camera, on planets. How much of your plane's bank\nthe camera copies; lower is calmer.\n100% banks fully with the plane; 0% keeps the horizon level.\nWith camera-relative steering the mouse follows the picture:\nbelow 100% a pull-up in a bank climbs more than it turns.\nIt banks fully when you fly near straight up or down\nor upside down, so loops never flip", unit: "%")]
+    [Slider(0f, CameraTypes.BankShareMax, 5f, label: "Plane: bank share", description: "Plane camera, on planets. How much of your plane's bank\nthe camera copies; lower is calmer.\n100% banks fully with the plane; 0% keeps the horizon level.\nWith camera-relative steering the mouse follows the picture:\nbelow 100% a pull-up in a bank climbs more than it turns.\nWith a flight assist script, or Camera-relative steering Off,\nkeep it at 100%: the mouse then turns the plane in its\nown axes, which match the picture only at 100%.\nIt banks fully when you fly near straight up or down\nor upside down, so loops never flip", unit: "%")]
     public float PlaneBankShare
     {
         get => planeBankShare;
         set => SetField(ref planeBankShare, value);
+    }
+
+    [Slider(0f, CameraMath.PullBackMax, 5f, label: "Plane: speed pull-back", description: "Plane camera. How much farther back the camera sits at\nthe world's top speed, as a share of its distance:\n50% sits half as far again, 100% twice as far.\nIt starts at a quarter of the top speed and eases in\nand out over a second or two, so a boost or a stall\nnever jerks the camera. It can go past Farthest zoom.\nOnly the distance changes, never where you aim.\n0% (default) is off", unit: "%")]
+    public float PlanePullBack
+    {
+        get => planePullBack;
+        set => SetField(ref planePullBack, value);
     }
 
     // The nose angles' slider range, CameraRig keeps them in it too (CameraMath.NoseAngle). Below
@@ -296,7 +305,7 @@ public class Config : INotifyPropertyChanged
     }
 
     // The settings generator binds buttons to static methods, in this order after every setting.
-    [Button("Save my settings to this cockpit", "Writes your camera settings (camera type, inverted view,\nnose angles, zoom range, position lag, look limits,\nplane roll lag and bank share) into the Custom Data of the seat you sit in, as a\n[Rover/Plane Camera] section, so the cockpit sets them for everyone who flies it.\nOnly that section is replaced; anything else in the\nCustom Data stays as it is.\nNot seated, or the cockpit can't take it: the section\nis copied to the clipboard, to paste into a cockpit's Custom Data")]
+    [Button("Save my settings to this cockpit", "Writes your camera settings (camera type, inverted view,\nnose angles, zoom range, position lag, look limits,\nplane roll lag, bank share and speed pull-back) into the Custom Data of the seat you sit in, as a\n[Rover/Plane Camera] section, so the cockpit sets them for everyone who flies it.\nOnly that section is replaced; anything else in the\nCustom Data stays as it is.\nNot seated, or the cockpit can't take it: the section\nis copied to the clipboard, to paste into a cockpit's Custom Data")]
     public static void SaveToCockpit() => ShipCamera.SaveSettingsToCockpit();
 
     [Button("Reset to defaults", "Puts every setting back to its default, the mouse mode and key included")]

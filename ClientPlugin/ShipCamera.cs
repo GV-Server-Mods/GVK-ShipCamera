@@ -8,6 +8,7 @@ using Sandbox.Engine.Platform.VideoMode;
 using Sandbox.Engine.Utils;
 using Sandbox.Game.Entities;
 using Sandbox.Game.Entities.Character;
+using Sandbox.Game.Entities.Cube;
 using Sandbox.Game.Entities.Debris;
 using Sandbox.Game.GameSystems;
 using Sandbox.Game.Gui;
@@ -84,6 +85,8 @@ internal static class ShipCamera
     private static bool underground;
     private static CameraMath.UpLatch upLatch;
     private static float zoom = StartZoom;
+    // The plane camera's speed pull-back, as a share of the distance (CameraMath.StepPullBack).
+    private static CameraMath.Smoothed pullBack;
     private static Vector3D lagged;
     private static Vector2 pendingLook;
     // The plane camera's share of the framing (CameraTypes.StepShare), and this frame's framing.
@@ -224,6 +227,7 @@ internal static class ShipCamera
         PitchMax = Config.PitchMax,
         RollLag = Config.PlaneRollLag,
         BankShare = Config.PlaneBankShare,
+        PullBack = Config.PlanePullBack,
     };
 
     // Owner, 2026-12-14: the settings button. Writes the player's own settings (never the tags in use,
@@ -551,6 +555,11 @@ internal static class ShipCamera
         var pivot = Collide(cockpit.GetHeadMatrix(true).Translation, CameraMath.Pivot(centerOfMass, pivotUp, top, framing.PivotLevel / 100f));
         underground = IsUnderground(pivot);
         var distance = MathHelper.Clamp(size * zoom, MinDistance, MaxDistance);
+        // Speed pull-back: the plane camera only, on top of the zoom (past Farthest zoom, up to twice
+        // the zoom's distance and MaxDistance). The floor pitch, the raise and the cast below all use
+        // the larger distance. Speed in the world's frame (SE's planets don't move).
+        var pullTarget = PlaneCamera ? CameraMath.PullBackTarget(grid.Physics.LinearVelocity.Length(), TopSpeed(), values.PullBack) : 0.0;
+        distance = CameraMath.PulledBack(distance, CameraMath.StepPullBack(ref pullBack, pullTarget, Dt, snap), MaxDistance);
         var look = CameraMath.Direction(heading, up, pitch);
         var floorPitch = FloorPitch(pivot, distance);
         var orbit = CameraMath.Direction(heading, up, CameraMath.OrbitPitch(rig.ArmPitch, floorPitch, Config.LookUpBlend));
@@ -766,6 +775,11 @@ internal static class ShipCamera
         rig.SteeringAxes(hull, out var right, out var steerUp);
         CameraMath.CameraRelativeSteer(mouse, right, steerUp, hull.Right, hull.Up, hull.Backward, out rotation, out roll);
     }
+
+    // The world's top speed for the flying grid's size, as the game caps it (MyGridPhysics); 0 when
+    // the environment isn't loaded, and PullBackTarget then uses its fallback.
+    private static double TopSpeed() =>
+        MySector.EnvironmentDefinition == null ? 0.0 : MyGridPhysics.GetShipMaxLinearVelocity(grid.GridSizeEnum);
 
     private static Vector3D AboveGround(Vector3D position)
     {
