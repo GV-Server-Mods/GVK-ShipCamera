@@ -265,4 +265,18 @@ public class CockpitTagWriterTests
         Assert.Equal(CockpitTags.WriteResult.Written, CockpitTags.Write(near, Player, out var replaced));
         Assert.EndsWith(tail, replaced);
     }
+
+    // Review of PR #10, finding 1: the button writes only when the terminal would let the player change
+    // the block. A passenger seat on another faction's grid is refused and the settings go to the
+    // clipboard, whatever the Custom Data holds.
+    [Theory]
+    [InlineData(false, false, CockpitTags.WriteResult.Unchanged, CockpitTags.SaveOutcome.CopyNotSeated)]
+    [InlineData(true, false, CockpitTags.WriteResult.Unchanged, CockpitTags.SaveOutcome.CopyRefused)]
+    [InlineData(true, false, CockpitTags.WriteResult.Written, CockpitTags.SaveOutcome.CopyRefused)]
+    [InlineData(true, false, CockpitTags.WriteResult.TooLong, CockpitTags.SaveOutcome.CopyRefused)]
+    [InlineData(true, true, CockpitTags.WriteResult.TooLong, CockpitTags.SaveOutcome.CopyTooLong)]
+    [InlineData(true, true, CockpitTags.WriteResult.Written, CockpitTags.SaveOutcome.Write)]
+    [InlineData(true, true, CockpitTags.WriteResult.Unchanged, CockpitTags.SaveOutcome.AlreadySaved)]
+    public void WritesOnlyWhereThePlayerMayChangeTheBlock(bool seated, bool mayChange, CockpitTags.WriteResult result, CockpitTags.SaveOutcome outcome) =>
+        Assert.Equal(outcome, CockpitTags.Save(seated, mayChange, result));
 }

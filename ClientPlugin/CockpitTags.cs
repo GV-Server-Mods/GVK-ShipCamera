@@ -370,6 +370,32 @@ public static class CockpitTags
         TooLong,
     }
 
+    public enum SaveOutcome
+    {
+        // Not in a seat: copied to the clipboard.
+        CopyNotSeated,
+        // The player may not change this block: copied to the clipboard.
+        CopyRefused,
+        // The Custom Data is too full: copied to the clipboard.
+        CopyTooLong,
+        // Write the new text into the seat's Custom Data.
+        Write,
+        // The seat already holds these settings.
+        AlreadySaved,
+    }
+
+    // Review of PR #10, 2026-12-14: what the settings button does. mayChange is the terminal's own
+    // check for changing the block (MyTerminalBlock.CanLocalPlayerChangeValue): a passenger seat, bed
+    // or toilet has no owner of its own, so the grid's owners decide (them, their faction or an
+    // admin), as for its Custom Data button in the terminal. The ownership check used before passed
+    // every unowned block, so anyone could overwrite another faction's passenger seat.
+    public static SaveOutcome Save(bool seated, bool mayChange, WriteResult result) =>
+        !seated ? SaveOutcome.CopyNotSeated
+        : !mayChange ? SaveOutcome.CopyRefused
+        : result == WriteResult.TooLong ? SaveOutcome.CopyTooLong
+        : result == WriteResult.Written ? SaveOutcome.Write
+        : SaveOutcome.AlreadySaved;
+
     // Owner, 2026-12-14: the settings button writes the player's own camera settings into the seat's
     // Custom Data. Only the first section of ours (any of its three names) is replaced, keeping its header;
     // every other byte stays, other sections, free text and a "---" line included, and the text's line

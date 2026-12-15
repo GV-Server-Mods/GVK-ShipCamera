@@ -224,35 +224,32 @@ internal static class ShipCamera
 
     // Owner, 2026-12-14: the settings button. Writes the player's own settings (never the tags in use,
     // which would copy a cockpit's tags onto itself) into the Custom Data of the seat they sit in,
-    // through the setter the terminal's Custom Data window uses, which syncs to the server. The server
-    // checks ownership and kicks a client that fails it (MyReplicableRightsValidator.HasRights), so the
-    // same check runs here first: HasLocalPlayerAccess is owner, faction share or no owner, or an admin
-    // using terminals.
+    // through the setter the terminal's Custom Data window uses, which syncs to the server. It writes
+    // only when the terminal would let the player change the block (CockpitTags.Save).
     // Owner, 2026-12-14: when it can't write (not seated, no access, Custom Data full) it copies the
     // section to the clipboard instead, to paste into a cockpit's Custom Data later.
     public static void SaveSettingsToCockpit()
     {
-        if (!(MySession.Static?.ControlledEntity is MyCockpit seat) || seat.Closed)
+        var seat = MySession.Static?.ControlledEntity as MyCockpit;
+        var seated = seat != null && !seat.Closed;
+        var mayChange = seated && seat.CanLocalPlayerChangeValue();
+        string text = null;
+        var result = mayChange ? CockpitTags.Write(seat.CustomData, PlayerValues(), out text) : CockpitTags.WriteResult.Unchanged;
+        switch (CockpitTags.Save(seated, mayChange, result))
         {
-            CopyInstead("Rover Camera: settings copied to the clipboard, paste them into a cockpit's Custom Data", false);
-            return;
+            case CockpitTags.SaveOutcome.CopyNotSeated:
+                CopyInstead("Rover Camera: settings copied to the clipboard, paste them into a cockpit's Custom Data", false);
+                return;
+            case CockpitTags.SaveOutcome.CopyRefused:
+                CopyInstead("Rover Camera: you can't edit this cockpit's Custom Data, so the settings were copied to the clipboard", true);
+                return;
+            case CockpitTags.SaveOutcome.CopyTooLong:
+                CopyInstead("Rover Camera: this cockpit's Custom Data is too full, so the settings were copied to the clipboard", true);
+                return;
+            case CockpitTags.SaveOutcome.Write:
+                seat.CustomData = text;
+                break;
         }
-
-        if (!seat.HasLocalPlayerAccess())
-        {
-            CopyInstead("Rover Camera: you can't edit this cockpit's Custom Data, so the settings were copied to the clipboard", true);
-            return;
-        }
-
-        var result = CockpitTags.Write(seat.CustomData, PlayerValues(), out var text);
-        if (result == CockpitTags.WriteResult.TooLong)
-        {
-            CopyInstead("Rover Camera: this cockpit's Custom Data is too full, so the settings were copied to the clipboard", true);
-            return;
-        }
-
-        if (result == CockpitTags.WriteResult.Written)
-            seat.CustomData = text;
 
         MyAPIGateway.Utilities.ShowNotification(Config.UseCockpitTags
             ? "Rover Camera: settings saved to this cockpit"
