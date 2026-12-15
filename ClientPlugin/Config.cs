@@ -318,7 +318,7 @@ public class Config : INotifyPropertyChanged
                 property.SetValue(Current, property.GetValue(defaults));
         }
 
-        ConfigStorage.Save(Current);
+        ShipCamera.SaveConfig();
         Plugin.Instance?.RefreshSettingsDialog();
     }
 

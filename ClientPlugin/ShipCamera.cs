@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using ClientPlugin.Settings;
 using HarmonyLib;
 using Havok;
@@ -523,9 +524,31 @@ internal static class ShipCamera
         Config.Mode = MouseModes.Next(Config.Mode, flying);
         rig.YawOffset = 0f;
         rig.PitchOffset = 0f;
-        ConfigStorage.Save(Config);
+        SaveConfig();
         var label = MouseModes.Label(MouseModes.Effective(Config.Mode, flying));
         MyAPIGateway.Utilities.ShowNotification(flying ? "Rover Camera: " + label : "Rover Camera: passenger seat, " + label, 1500);
+    }
+
+    private static bool saveFailureNoted;
+
+    // Review of PR #10, 2026-12-14: saving the settings file fails while another program holds it
+    // (antivirus, cloud sync, an editor). Inside the camera's patch the error turned the camera off
+    // until a restart; now it is logged, noted once, and the change holds for this session.
+    public static void SaveConfig()
+    {
+        try
+        {
+            ConfigStorage.Save(Config);
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+        {
+            MyLog.Default.Warning($"{Plugin.Name}: could not save the settings file: {e.Message}");
+            if (saveFailureNoted)
+                return;
+
+            saveFailureNoted = true;
+            MyAPIGateway.Utilities?.ShowNotification("Rover Camera: couldn't save the settings file, the change holds until you restart", NoteMs * 2, MyFontEnum.Red);
+        }
     }
 
     private static void Place(MyThirdPersonSpectator spectator, Vector3D up, bool snap, bool newShape)
