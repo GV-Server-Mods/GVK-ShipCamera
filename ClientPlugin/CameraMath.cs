@@ -582,6 +582,12 @@ public static class CameraMath
         return share.Value;
     }
 
+    // Review of PR #10, 2026-12-14: the target share cut to what the distance has room for under
+    // maxDistance, before the easing. Capped only after it (PulledBack), a large zoom's camera ran into
+    // 120 m at up to 5.5 m/s and stopped dead in one frame; now it eases in there.
+    public static double RoomForPullBack(double target, double distance, double maxDistance) =>
+        distance > 0.0 && target > 0.0 ? Math.Min(target, Math.Max(0.0, maxDistance / distance - 1.0)) : target;
+
     // The camera's distance with the pull-back share added (at most PullBackMax percent), up to
     // maxDistance (never below the distance without it). Without a share it is the distance, exactly.
     public static double PulledBack(double distance, double share, double maxDistance) =>

@@ -46,32 +46,42 @@ public class PullBackTests
         public readonly List<double> Distances = new List<double>();
         // The camera's height above the ground.
         public readonly List<double> Heights = new List<double>();
+        // How far the ground floor bent the arm up this frame, in degrees.
+        public readonly List<double> Bends = new List<double>();
     }
 
     // Speeds by frame, m/s.
     private static Func<int, double> Steady(double speed) => _ => speed;
 
     // Flies the plane, its speed and its height above flat ground (it climbs and dives with its nose).
-    internal static Pass Fly(IEnumerable<MatrixD> flight, Func<int, double> speed, float percent, double altitude = 300.0, double top = Top)
+    // Optional: the zoom's distance, free look (a step a frame, null when Alt is up), the frames in the
+    // plane camera (the rover camera's framing otherwise, and no pull-back, as ShipCamera.Place), and
+    // the frames a new seat is taken on.
+    internal static Pass Fly(IEnumerable<MatrixD> flight, Func<int, double> speed, float percent, double altitude = 300.0, double top = Top,
+        double zoomDistance = Base, Func<int, Vector2?> look = null, Func<int, bool> plane = null, Func<int, bool> newSeat = null)
     {
         var pass = new Pass();
         var rig = new CameraRig();
         var framing = CameraTypes.PlaneFraming(CameraTypes.PlanePivotDefault, CameraTypes.PlaneChaseDefault);
-        var settings = new CameraRig.Settings
-        {
-            PitchMin = -60f, PitchMax = 85f, ChasePitch = framing.ChasePitch, ReturnToCenter = true, Framing = framing.LookUpFraming, FramingBlend = Blend,
-            Plane = true,
-        };
         var share = default(CameraMath.Smoothed);
         var center = new Vector3D(0.0, -PlanetRadius, 0.0);
         var k = 0;
         foreach (var hull in flight)
         {
-            rig.Step(new CameraRig.Input { Hull = hull, OnPlanet = true, GravityUp = Vector3D.Up, Chasing = true, Settings = settings, Fresh = k == 0, Take = k == 0 }, Dt);
+            var inPlane = plane?.Invoke(k) ?? true;
+            var settings = new CameraRig.Settings
+            {
+                PitchMin = -60f, PitchMax = 85f, ChasePitch = inPlane ? framing.ChasePitch : -15f, ReturnToCenter = true,
+                Framing = inPlane ? framing.LookUpFraming : 20f, FramingBlend = Blend, Plane = inPlane,
+            };
+            var step = look?.Invoke(k);
+            var seat = k == 0 || (newSeat?.Invoke(k) ?? false);
+            rig.Step(new CameraRig.Input { Hull = hull, OnPlanet = true, GravityUp = Vector3D.Up, Chasing = true, FreeLook = step.HasValue, Look = step ?? Vector2.Zero, Settings = settings, Fresh = seat, Take = seat }, Dt);
             var v = speed(k);
             altitude += v * hull.Forward.Y * Dt;
-            var pulled = CameraMath.StepPullBack(ref share, CameraMath.PullBackTarget(v, top, percent), Dt, k == 0);
-            var distance = CameraMath.PulledBack(Base, pulled, MaxDistance);
+            var target = CameraMath.RoomForPullBack(inPlane ? CameraMath.PullBackTarget(v, top, percent) : 0.0, zoomDistance, MaxDistance);
+            var pulled = CameraMath.StepPullBack(ref share, target, Dt, seat);
+            var distance = CameraMath.PulledBack(zoomDistance, pulled, MaxDistance);
 
             // ShipCamera.Place and FloorPitch over flat ground.
             var pivot = new Vector3D(0.0, altitude, 0.0);
@@ -84,6 +94,7 @@ public class PullBackTests
             pass.Shares.Add(pulled);
             pass.Distances.Add(distance);
             pass.Heights.Add((camera - center).Length() - PlanetRadius);
+            pass.Bends.Add(rig.ArmPitch - CameraMath.OrbitPitch(rig.ArmPitch, floorPitch, Blend));
             k++;
         }
 
@@ -297,5 +308,86 @@ public class PullBackTests
                 line += $" {CameraMath.PulledBack(Base, CameraMath.PullBackTarget(speed * Top, Top, percent), MaxDistance),6:F1}";
             output.WriteLine(line);
         }
+    }
+
+    // ---- Review of PR #10, finding 11 ----
+
+    // The distance moves no faster than MostRate and its rate changes no faster than MostRateChange,
+    // both scaled by the zoom's distance and the setting, except on the frames listed (a new seat
+    // places the camera afresh, as on sitting).
+    private void AssertEases(Pass pass, float percent, double zoomDistance, params int[] skip)
+    {
+        var p = percent / 100.0;
+        double mostRate = 0.0, mostChange = 0.0;
+        for (var k = 2; k < pass.Distances.Count; k++)
+        {
+            if (skip.Any(s => k >= s && k <= s + 2))
+                continue;
+            mostRate = Math.Max(mostRate, Math.Abs(pass.Distances[k] - pass.Distances[k - 1]) / Dt);
+            mostChange = Math.Max(mostChange, Math.Abs(pass.Distances[k] - 2.0 * pass.Distances[k - 1] + pass.Distances[k - 2]) / Dt);
+        }
+
+        output.WriteLine($"{percent}% at {zoomDistance} m: fastest {mostRate:F2} m/s, most change {mostChange:F4} m/s a frame");
+        Assert.True(mostRate <= MostRate * zoomDistance * p + 1e-9, $"{percent}%: {mostRate:F3} m/s");
+        Assert.True(mostChange <= MostRateChange * zoomDistance * p + 1e-9, $"{percent}%: {mostChange:F4} m/s in a frame");
+    }
+
+    // Low over flat ground with free look up at the plane, accelerating from 30 m/s: as the pull-back
+    // lengthens the arm, the ground floor bends it further. The camera never goes under the floor and
+    // still eases.
+    [Theory]
+    [InlineData(25f)]
+    [InlineData(50f)]
+    public void AcceleratingLowWhileLookingUpRidesTheFloor(float percent)
+    {
+        var pass = Fly(Level(16.0), k => Math.Min(Top, 30.0 + 70.0 * Math.Max(0, k - 120) * Dt / 6.0), percent, LowAltitude,
+            look: k => k < 10 ? (Vector2?)null : k < 40 ? new Vector2(LookUp / 30f, 0f) : Vector2.Zero);
+        output.WriteLine($"floor bend at 2 s: {pass.Bends[120]:F2} deg, at the end: {pass.Bends.Last():F2} deg, lowest {pass.Heights.Min():F2} m");
+        Assert.True(pass.Bends.Last() > pass.Bends[120] + 1.0);
+        Assert.True(pass.Heights.Min() >= Floor - 1e-6, $"{pass.Heights.Min():F3} m");
+        AssertEases(pass, percent, Base);
+    }
+
+    private const double LowAltitude = 9.0;
+    private const float LookUp = 22f;
+
+    // At the top speed in the plane camera, a switch to the rover camera eases the pull-back out to
+    // exactly nothing (the rover camera never pulls back), and a switch back eases it in again.
+    [Fact]
+    public void SwitchingCameraTypeAtSpeedEasesThePullBack()
+    {
+        var pass = Fly(Level(24.0), Steady(Top), 50f, plane: k => k < 480 || k >= 960);
+        Assert.Equal(0.5, pass.Shares[479], 6);
+        Assert.Equal(0.0, pass.Shares[959]);
+        Assert.Equal(Base, pass.Distances[959]);
+        Assert.Equal(0.5, pass.Shares.Last(), 6);
+        AssertEases(pass, 50f, Base);
+    }
+
+    // A new seat at the top speed takes the pull-back at once, as sitting places the camera afresh,
+    // and eases from there.
+    [Fact]
+    public void ANewSeatAtSpeedStartsAtItsPullBack()
+    {
+        var pass = Fly(Level(12.0), k => k < 300 ? 20.0 : Top, 50f, newSeat: k => k == 300);
+        Assert.Equal(0.0, pass.Shares[299]);
+        Assert.Equal(0.5, pass.Shares[300]);
+        Assert.Equal(Base * 1.5, pass.Distances[300], 9);
+        AssertEases(pass, 50f, Base, 300);
+    }
+
+    // A zoom out near or past 120 m: accelerating to the top speed, the pull-back stops at 120 m
+    // (90 m of zoom) or adds nothing (150 m), and only ever moves the camera back.
+    [Theory]
+    [InlineData(90.0, 120.0)]
+    [InlineData(150.0, 150.0)]
+    public void AtALargeZoomThePullBackStopsAt120Metres(double zoomDistance, double farthest)
+    {
+        var pass = Fly(Level(18.0), k => Math.Min(Top, Top * k * Dt / 8.0), 50f, zoomDistance: zoomDistance);
+        Assert.All(pass.Distances, d => Assert.InRange(d, zoomDistance, farthest + 1e-9));
+        Assert.Equal(farthest, pass.Distances.Last(), 9);
+        for (var k = 1; k < pass.Distances.Count; k++)
+            Assert.True(pass.Distances[k] >= pass.Distances[k - 1], $"frame {k}");
+        AssertEases(pass, 50f, zoomDistance);
     }
 }

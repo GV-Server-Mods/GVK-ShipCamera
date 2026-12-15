@@ -593,6 +593,7 @@ internal static class ShipCamera
         // times the zoom's distance and CameraMath.PullBackMaxMetres). The floor pitch, the raise and the cast below all use
         // the larger distance. Speed in the world's frame (SE's planets don't move).
         var pullTarget = PlaneCamera ? CameraMath.PullBackTarget(grid.Physics.LinearVelocity.Length(), TopSpeed(), values.PullBack) : 0.0;
+        pullTarget = CameraMath.RoomForPullBack(pullTarget, distance, CameraMath.PullBackMaxMetres);
         distance = CameraMath.PulledBack(distance, CameraMath.StepPullBack(ref pullBack, pullTarget, Dt, snap), CameraMath.PullBackMaxMetres);
         var look = CameraMath.Direction(heading, up, pitch);
         var floorPitch = FloorPitch(pivot, distance);
