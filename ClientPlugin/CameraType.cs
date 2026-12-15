@@ -33,6 +33,23 @@ public static class CameraTypes
     // camera and the ship camera takes (CameraMath.ManeuverCutSeconds), as a smoothstep.
     public const float SwitchSeconds = CameraMath.ManeuverCutSeconds;
 
+    // Owner, 2026-12-14: roll lag and bank share (plane camera, CameraRig.Roll). Roll lag is how late
+    // the camera banks after the plane, in seconds; bank share how much of the plane's bank, measured
+    // against the horizon, the camera copies, in percent. Lag 0 and share 100 are the camera before
+    // them. The defaults: a fifth of a second softens a snap roll without feeling loose, and three
+    // quarters of the bank calms the picture while a 60 degree turn still shows 45 on screen.
+    public const float RollLagMax = 0.6f;
+    public const float RollLagDefault = 0.2f;
+    public const float BankShareMax = 100f;
+    public const float BankShareDefault = 75f;
+
+    // Roll lag in seconds kept in the slider's range; NaN is no lag.
+    public static float RollLagIn(float seconds) => InRange(seconds, 0f, RollLagMax, 0f);
+
+    // The part of the plane's bank the camera leaves out, 0 to 1, from the bank share in percent
+    // (CameraRig.Settings.CalmBank); NaN copies the whole bank.
+    public static float CalmBank(float bankSharePercent) => 1f - InRange(bankSharePercent, 0f, BankShareMax, BankShareMax) / BankShareMax;
+
     public struct Framing
     {
         // Pivot level in percent, chase angle and look-up framing in degrees.

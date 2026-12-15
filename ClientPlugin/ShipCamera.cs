@@ -222,6 +222,8 @@ internal static class ShipCamera
         PositionLag = Config.PositionLag,
         PitchMin = Config.PitchMin,
         PitchMax = Config.PitchMax,
+        RollLag = Config.PlaneRollLag,
+        BankShare = Config.PlaneBankShare,
     };
 
     // Owner, 2026-12-14: the settings button. Writes the player's own settings (never the tags in use,
@@ -371,6 +373,8 @@ internal static class ShipCamera
                 NoseUpDeg = values.NoseUp,
                 NoseDownDeg = values.NoseDown,
                 Plane = plane,
+                RollLag = values.RollLag,
+                CalmBank = CameraTypes.CalmBank(values.BankShare),
             },
             Fresh = fresh,
             Take = take,
@@ -562,8 +566,8 @@ internal static class ShipCamera
         // only the cast may have the last word on where the camera can be.
         var position = Collide(pivot, AboveGround(lagged));
 
-        var viewUp = Vector3D.Normalize(up - look * Vector3D.Dot(up, look));
-        Fields.TargetOrientation(spectator) = MatrixD.CreateWorld(Vector3D.Zero, look, viewUp);
+        // The picture's up, rolled by roll lag and bank share in the plane camera (CameraRig.Roll).
+        Fields.TargetOrientation(spectator) = MatrixD.CreateWorld(Vector3D.Zero, look, rig.ViewUp);
         Fields.Target(spectator) = position + look * distance;
         Fields.LastTarget(spectator) = Fields.Target(spectator);
         Fields.PositionSafe(spectator) = position;

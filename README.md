@@ -26,7 +26,14 @@ The cockpit stays the game's camera controller, so WeaponCore's reticle, click-t
 **Camera type** in Settings picks how the camera holds its up.
 
 - **Rover** (default): everything this page describes. On planets the camera keeps gravity's up, so the horizon stays level, and turns to the ship's up only for a loop (see Loops).
-- **Plane**: a chase camera for aircraft. The camera keeps the ship's up on planets as well as in space: it rolls with the plane, follows its heading, trails a pull by a tenth of a second's turn and catches up, and stays behind the plane through loops, rolls, split-Ss and knife edges with no switch of view. It circles a point a quarter of the way from the centre of mass to the roof (**Plane: pivot level**, 25%) and looks along the flight line from 7° above it (**Plane: chase angle**, -7°), so the plane sits just below the middle of the screen with the way ahead clear above it. Look-up framing is off. Inverted view and its label, and the bank hold, never run; the Inverted view settings are ignored. The mouse steers in the plane's own axes, as in vanilla, whatever **Camera-relative steering** says, since the camera's axes are the plane's. Free look on Alt, Return to center, zoom, the ground floor, the collision cast and the steady framing work as in the rover camera.
+- **Plane**: a chase camera for aircraft. The camera keeps the ship's up on planets as well as in space: it banks with the plane, follows its heading, trails a pull by a tenth of a second's turn and catches up, and stays behind the plane through loops, rolls, split-Ss and knife edges with no switch of view. It circles a point a quarter of the way from the centre of mass to the roof (**Plane: pivot level**, 25%) and looks along the flight line from 7° above it (**Plane: chase angle**, -7°), so the plane sits just below the middle of the screen with the way ahead clear above it. Look-up framing is off. Inverted view and its label, and the bank hold, never run; the Inverted view settings are ignored. The mouse steers in the plane's own axes, as in vanilla, whatever **Camera-relative steering** says, since the camera's axes are the plane's. Free look on Alt, Return to center, zoom, the ground floor, the collision cast and the steady framing work as in the rover camera.
+
+Two settings calm the plane camera's roll; they change only the picture, never where the camera looks or how the mouse steers.
+
+- **Plane: roll lag** (0.2 s): how late the camera banks after the plane. A steady roll leaves the picture that many seconds behind, and it settles without swinging past the plane (within a degree 0.23 s after a roll stops at 0.2 s, 1.1 s at 0.6 s). It never falls more than about 45° behind: a fast roll stiffens the follow. 0 banks with the plane at once.
+- **Plane: bank share** (75%): how much of the plane's bank, measured against the horizon, the camera copies; lower is calmer. At 75% a 60° turn shows 45° on screen; 0% keeps the horizon level. It works on planets only: in space there is no horizon, so the camera copies the whole bank. It fades to the whole bank as the view nears straight up or down (from 45° to 80° above or below the horizon) and as the plane rolls from 45° of bank to upside down, so loops, split-Ss, knife edges and climbs never flip. Through that fade the picture rolls faster than the plane: up to 1.35 times at 75%, 1.7 at 50% and 2.2 at 0%.
+
+Roll lag 0 and bank share 100% are the plane camera without them. A change of either eases over about a second.
 
 Switching the type while seated eases: the view turns between the level camera and the ship camera as it does for a loop (one second, a little longer with a big roll to make), and the pivot and chase angle ease over the same second. Nothing flips. Switched to Plane during a loop, the INVERTED VIEW label fades out over a second.
 
@@ -47,6 +54,8 @@ nosedown=65
 zoom=2-6
 lag=0.1
 look=-45,80
+rolllag=0.1
+bank=50
 ```
 
 | Key | Value | Sets |
@@ -58,11 +67,13 @@ look=-45,80
 | `zoom` | closest-farthest, such as `2-6` | Closest zoom (0.5 to 5) and Farthest zoom (2 to 20) |
 | `lag` | seconds, 0 to 1 | Position lag, but only lower than the player's own |
 | `look` | down,up, such as `-45,80` | Look down limit (-89 to 0) and Look up limit (0 to 89) |
+| `rolllag` | seconds, 0 to 0.6 | Plane: roll lag, but only lower than the player's own |
+| `bank` | percent, 0 to 100 (`50` or `50%`) | Plane: bank share, but only lower than the player's own |
 
 - The header names the two profiles you can type. Section name, keys and words such as `plane` and `on` are read in any capital letters (`[ROVER/PLANE CAMERA]`, `Profile=PLANE`, `Inverted=On`), and spaces around the slash are fine. The older names `[ShipCamera]` and `[RoverCamera]` still work.
 - The section sits beside other sections, such as a programmable block script's; only this one is read, up to the next `[section]` or a `---` line. Lines starting with `;` are comments; `#` works too, but a script that reads the whole Custom Data with the game's INI reader stops at a `#` line, so use `;`.
 - Values outside a setting's range are pulled in to its slider's range. A key the plugin doesn't know, or a value it can't read, is skipped; a red note names the first one, once per cockpit until its Custom Data changes.
-- Tags never change a player's controls: the mouse mode, the `/` key, Vanilla and camera-relative steering stay the player's. Position lag can be lowered but never raised past the player's setting, so a vehicle can't make anyone motion sick. Every setting a tag doesn't set is the player's.
+- Tags never change a player's controls: the mouse mode, the `/` key, Vanilla and camera-relative steering stay the player's. Position lag, roll lag and bank share can be lowered but never raised past the player's setting, so a vehicle can't make anyone motion sick. Every setting a tag doesn't set is the player's.
 - The plugin reads the seat you sit in. A seat without the section (a passenger seat, say) uses the tags of the cockpit flying the grid, or of the grid's Main Cockpit while nobody flies it, so one tagged main cockpit covers the whole vehicle. Passenger seats still use mouse on camera. Remote control is not driven by the plugin, so its tags do nothing.
 - Sitting in a tagged cockpit shows a note such as **Rover Camera: plane profile (cockpit)**. An edit while you sit, by hand or by a programmable block, applies within a second; a change of profile eases over one second, as switching Camera type does.
 - **Use cockpit tags** in Settings (on by default) turns all this off: your own settings everywhere.
@@ -99,7 +110,7 @@ Each setting's tooltip in game says what raising and lowering it does.
 
 The look limits are soft: the view slows over the last 12° before a limit instead of stopping dead there, and never moves past it. This holds for free look, for the chase and in a loop; if the turn into or out of a loop leaves the view past a limit, the chase brings it back instead of snapping it.
 
-Pivot level, Look-up framing, Chase angle and the Inverted view settings apply to the rover camera; the plane camera has its own two settings at the end.
+Pivot level, Look-up framing, Chase angle and the Inverted view settings apply to the rover camera; the plane camera has its own four settings at the end.
 
 | Setting | Default | Higher | Lower |
 |---|---|---|---|
@@ -121,6 +132,8 @@ Pivot level, Look-up framing, Chase angle and the Inverted view settings apply t
 | Inverted view: nose-down angle | 60° (75° before) | keeps the level camera longer in a dive, to 82° | switches earlier in a dive or a split-S, down to 57° |
 | Plane: pivot level | 25% | the plane sits lower on screen; 100% is the roof, 150% half its height above it | the plane is centred; 0% is the centre of mass |
 | Plane: chase angle | -7° | camera level with the flight line, where the plane hides the way ahead; above 0° it looks up | camera higher, looking down on the plane |
+| Plane: roll lag | 0.2 s | the picture banks in later and softer after a roll, to 0.6 s | banks with the plane sooner; 0 is at once |
+| Plane: bank share | 75% | the picture banks more with the plane; 100% is the whole bank | calmer, the horizon nearer level; 0% keeps it level |
 
 ## Build
 

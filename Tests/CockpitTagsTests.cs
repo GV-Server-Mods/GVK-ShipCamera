@@ -33,6 +33,8 @@ public class CockpitTagsTests
         PositionLag = 0f,
         PitchMin = -60f,
         PitchMax = 85f,
+        RollLag = 0.2f,
+        BankShare = 75f,
     };
 
     private const string Example = "[ShipCamera]\r\nprofile=plane\r\ninverted=off\r\nnoseup=70\r\nnosedown=65\r\nzoom=2-6\r\nlag=0.1\r\nlook=-45,80\r\n";
@@ -267,8 +269,8 @@ public class CockpitTagsTests
     private static IEnumerable<CameraValues> Players()
     {
         yield return Player;
-        yield return new CameraValues { Type = CameraType.Plane, InvertedView = false, NoseUp = 57f, NoseDown = 82f, ZoomMin = 0.5f, ZoomMax = 20f, PositionLag = 0.4f, PitchMin = -89f, PitchMax = 0f };
-        yield return new CameraValues { Type = CameraType.Rover, InvertedView = true, NoseUp = 89f, NoseDown = 57f, ZoomMin = 5f, ZoomMax = 2f, PositionLag = 1f, PitchMin = 0f, PitchMax = 89f };
+        yield return new CameraValues { Type = CameraType.Plane, InvertedView = false, NoseUp = 57f, NoseDown = 82f, ZoomMin = 0.5f, ZoomMax = 20f, PositionLag = 0.4f, PitchMin = -89f, PitchMax = 0f, RollLag = 0f, BankShare = 100f };
+        yield return new CameraValues { Type = CameraType.Rover, InvertedView = true, NoseUp = 89f, NoseDown = 57f, ZoomMin = 5f, ZoomMax = 2f, PositionLag = 1f, PitchMin = 0f, PitchMax = 89f, RollLag = 0.6f, BankShare = 0f };
     }
 
     // Rule 5 and the "no tags" promise: with no section (or an empty one) the player's settings come
@@ -330,7 +332,7 @@ public class CockpitTagsTests
         Assert.Equal(new CameraValues
         {
             Type = CameraType.Plane, InvertedView = false, NoseUp = 70f, NoseDown = 65f, ZoomMin = 2f, ZoomMax = 6f,
-            PositionLag = 0f, PitchMin = -45f, PitchMax = 80f,
+            PositionLag = 0f, PitchMin = -45f, PitchMax = 80f, RollLag = 0.2f, BankShare = 75f,
         }, applied);
     }
 
@@ -356,7 +358,7 @@ public class CockpitTagsTests
     public void ControlsAreNeverChanged()
     {
         var fields = typeof(CameraValues).GetFields().Select(f => f.Name).ToArray();
-        Assert.Equal(new[] { "Type", "InvertedView", "NoseUp", "NoseDown", "ZoomMin", "ZoomMax", "PositionLag", "PitchMin", "PitchMax" }, fields);
+        Assert.Equal(new[] { "Type", "InvertedView", "NoseUp", "NoseDown", "ZoomMin", "ZoomMax", "PositionLag", "PitchMin", "PitchMax", "RollLag", "BankShare" }, fields);
 
         foreach (var line in new[] { "steering=gyro", "steering=off", "mode=vanilla", "mousemode=camera", "vanilla=on", "key=/", "cameraRelativeSteering=false", "enabled=off" })
         {

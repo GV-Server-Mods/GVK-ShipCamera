@@ -52,6 +52,9 @@ public class Config : INotifyPropertyChanged
     private float invertedNoseDown = (float)CameraMath.ManeuverNoseDownDeg;
     private float planePivotLevel = CameraTypes.PlanePivotDefault;
     private float planeChasePitch = CameraTypes.PlaneChaseDefault;
+    // Owner, 2026-12-14: roll lag and bank share (CameraTypes.RollLagDefault, BankShareDefault).
+    private float planeRollLag = CameraTypes.RollLagDefault;
+    private float planeBankShare = CameraTypes.BankShareDefault;
 
     #endregion
 
@@ -254,6 +257,20 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref planeChasePitch, value);
     }
 
+    [Slider(0f, CameraTypes.RollLagMax, 0.05f, label: "Plane: roll lag", description: "Plane camera. How late the camera banks after your plane.\nHigher lets the picture roll in softly behind a snap roll;\n0 banks with the plane at once.\nThe camera never falls more than about 45° behind", unit: "s")]
+    public float PlaneRollLag
+    {
+        get => planeRollLag;
+        set => SetField(ref planeRollLag, value);
+    }
+
+    [Slider(0f, CameraTypes.BankShareMax, 5f, label: "Plane: bank share", description: "Plane camera, on planets. How much of your plane's bank\nthe camera copies; lower is calmer.\n100% banks fully with the plane; 0% keeps the horizon level.\nIt banks fully when you fly near straight up or down\nor upside down, so loops never flip", unit: "%")]
+    public float PlaneBankShare
+    {
+        get => planeBankShare;
+        set => SetField(ref planeBankShare, value);
+    }
+
     // The nose angles' slider range, CameraRig keeps them in it too (CameraMath.NoseAngle). Below
     // InvertedAngleMin a wide barrel roll would switch views (its nose reaches 53.5 degrees); above
     // InvertedNoseDownMax an 85 degree dive never switches, and the level camera flips through its
@@ -279,7 +296,7 @@ public class Config : INotifyPropertyChanged
     }
 
     // The settings generator binds buttons to static methods, in this order after every setting.
-    [Button("Save my settings to this cockpit", "Writes your camera settings (camera type, inverted view,\nnose angles, zoom range, position lag and look limits)\ninto the Custom Data of the seat you sit in, as a\n[Rover/Plane Camera] section, so the cockpit sets them for everyone who flies it.\nOnly that section is replaced; anything else in the\nCustom Data stays as it is.\nNot seated, or the cockpit can't take it: the section\nis copied to the clipboard, to paste into a cockpit's Custom Data")]
+    [Button("Save my settings to this cockpit", "Writes your camera settings (camera type, inverted view,\nnose angles, zoom range, position lag, look limits,\nplane roll lag and bank share) into the Custom Data of the seat you sit in, as a\n[Rover/Plane Camera] section, so the cockpit sets them for everyone who flies it.\nOnly that section is replaced; anything else in the\nCustom Data stays as it is.\nNot seated, or the cockpit can't take it: the section\nis copied to the clipboard, to paste into a cockpit's Custom Data")]
     public static void SaveToCockpit() => ShipCamera.SaveSettingsToCockpit();
 
     [Button("Reset to defaults", "Puts every setting back to its default, the mouse mode and key included")]

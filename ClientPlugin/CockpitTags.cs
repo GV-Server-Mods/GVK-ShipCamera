@@ -17,6 +17,9 @@ public struct CameraValues
     public float PositionLag;
     public float PitchMin;
     public float PitchMax;
+    // The plane camera's roll lag (seconds) and bank share (percent): CameraTypes.
+    public float RollLag;
+    public float BankShare;
 }
 
 // Owner, 2026-12-13: per-cockpit camera profiles, read from a [Rover/Plane Camera] section (older names
@@ -24,8 +27,8 @@ public struct CameraValues
 // in the cockpit's Custom Data, INI style, beside any programmable block script's sections. Pure, so
 // the tests can reach it. Precedence: the player's Use cockpit tags switch, then the player's controls
 // (never in CameraValues), then the tags, then the player's settings for whatever the tags leave out.
-// Position lag (and any shake or wider view added later) can only be lowered by a tag: a builder must
-// not make a player motion sick.
+// Position lag, roll lag and bank share (and any shake or wider view added later) can only be lowered
+// by a tag: a builder must not make a player motion sick.
 public static class CockpitTags
 {
     // The header the button writes. Section names, keys and words are read in any letter case.
@@ -42,6 +45,8 @@ public static class CockpitTags
     public const float LagMax = 1f;
     public const float LookDownLow = -89f;
     public const float LookUpHigh = 89f;
+    public const float RollLagMax = CameraTypes.RollLagMax;
+    public const float BankShareMax = CameraTypes.BankShareMax;
 
     // A key shown in a note is cut to this length.
     private const int NoteKeyLength = 24;
@@ -66,10 +71,14 @@ public static class CockpitTags
         public bool HasLook;
         public float LookDown;
         public float LookUp;
+        public bool HasRollLag;
+        public float RollLag;
+        public bool HasBank;
+        public float Bank;
         // The first key in the section that was not understood (an unknown key or a bad value), or null.
         public string BadKey;
 
-        public bool Any => HasType || HasInverted || HasNoseUp || HasNoseDown || HasZoom || HasLag || HasLook;
+        public bool Any => HasType || HasInverted || HasNoseUp || HasNoseDown || HasZoom || HasLag || HasLook || HasRollLag || HasBank;
     }
 
     // The camera settings in use: the player's, with the tags on top while the switch is on.
@@ -96,6 +105,10 @@ public static class CockpitTags
         // Lowered, never raised past the player's own setting.
         if (tags.HasLag)
             values.PositionLag = Math.Min(player.PositionLag, tags.Lag);
+        if (tags.HasRollLag)
+            values.RollLag = Math.Min(player.RollLag, tags.RollLag);
+        if (tags.HasBank)
+            values.BankShare = Math.Min(player.BankShare, tags.Bank);
         if (tags.HasLook)
         {
             values.PitchMin = tags.LookDown;
@@ -279,6 +292,19 @@ public static class CockpitTags
                 tags.LookUp = Clamp(lookUp, 0f, LookUpHigh);
                 return tags.HasLook = true;
 
+            case "rolllag":
+                if (!Number(value, out var rollLag))
+                    return false;
+                tags.RollLag = Clamp(rollLag, 0f, RollLagMax);
+                return tags.HasRollLag = true;
+
+            case "bank":
+                // Percent, with or without the % sign.
+                if (!Number(value.EndsWith("%", StringComparison.Ordinal) ? value.Substring(0, value.Length - 1) : value, out var bank))
+                    return false;
+                tags.Bank = Clamp(bank, 0f, BankShareMax);
+                return tags.HasBank = true;
+
             default:
                 return false;
         }
@@ -393,7 +419,9 @@ public static class CockpitTags
         // Parse needs closest <= farthest; the sliders allow the other way round.
         + "zoom=" + Text(Math.Min(v.ZoomMin, v.ZoomMax)) + "-" + Text(v.ZoomMax) + newline
         + "lag=" + Text(v.PositionLag) + newline
-        + "look=" + Text(v.PitchMin) + "," + Text(v.PitchMax) + newline;
+        + "look=" + Text(v.PitchMin) + "," + Text(v.PitchMax) + newline
+        + "rolllag=" + Text(v.RollLag) + newline
+        + "bank=" + Text(v.BankShare) + newline;
 
     private static string Text(float value) => value.ToString("R", CultureInfo.InvariantCulture);
 
@@ -449,7 +477,9 @@ public static class CockpitTags
         && a.HasNoseDown == b.HasNoseDown && a.NoseDown == b.NoseDown
         && a.HasZoom == b.HasZoom && a.ZoomMin == b.ZoomMin && a.ZoomMax == b.ZoomMax
         && a.HasLag == b.HasLag && a.Lag == b.Lag
-        && a.HasLook == b.HasLook && a.LookDown == b.LookDown && a.LookUp == b.LookUp;
+        && a.HasLook == b.HasLook && a.LookDown == b.LookDown && a.LookUp == b.LookUp
+        && a.HasRollLag == b.HasRollLag && a.RollLag == b.RollLag
+        && a.HasBank == b.HasBank && a.Bank == b.Bank;
 }
 
 // Keeps one block's last Custom Data text and its tags. Read reparses only when the block or the text

@@ -21,6 +21,8 @@ public class CockpitTagHeaderTests
         PositionLag = 0.3f,
         PitchMin = -45f,
         PitchMax = 80f,
+        RollLag = 0.45f,
+        BankShare = 40f,
     };
 
     [Theory]

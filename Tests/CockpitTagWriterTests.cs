@@ -22,6 +22,8 @@ public class CockpitTagWriterTests
         PositionLag = 0f,
         PitchMin = -60f,
         PitchMax = 85f,
+        RollLag = 0.2f,
+        BankShare = 75f,
     };
 
     private static readonly CameraValues Plane = new CameraValues
@@ -35,9 +37,11 @@ public class CockpitTagWriterTests
         PositionLag = 0.3f,
         PitchMin = -45f,
         PitchMax = 80f,
+        RollLag = 0.45f,
+        BankShare = 40f,
     };
 
-    private const string DefaultsBody = "profile=rover\ninverted=on\nnoseup=75\nnosedown=60\nzoom=1.5-8\nlag=0\nlook=-60,85\n";
+    private const string DefaultsBody = "profile=rover\ninverted=on\nnoseup=75\nnosedown=60\nzoom=1.5-8\nlag=0\nlook=-60,85\nrolllag=0.2\nbank=75\n";
 
     private static string Written(string current, CameraValues values)
     {
@@ -52,15 +56,15 @@ public class CockpitTagWriterTests
         yield return new object[] { Plane };
         yield return new object[]
         {
-            new CameraValues { Type = CameraType.Plane, InvertedView = true, NoseUp = 57f, NoseDown = 57f, ZoomMin = 0.5f, ZoomMax = 2f, PositionLag = 0f, PitchMin = -89f, PitchMax = 0f },
+            new CameraValues { Type = CameraType.Plane, InvertedView = true, NoseUp = 57f, NoseDown = 57f, ZoomMin = 0.5f, ZoomMax = 2f, PositionLag = 0f, PitchMin = -89f, PitchMax = 0f, RollLag = 0f, BankShare = 100f },
         };
         yield return new object[]
         {
-            new CameraValues { Type = CameraType.Rover, InvertedView = false, NoseUp = 89f, NoseDown = 82f, ZoomMin = 5f, ZoomMax = 20f, PositionLag = 1f, PitchMin = 0f, PitchMax = 89f },
+            new CameraValues { Type = CameraType.Rover, InvertedView = false, NoseUp = 89f, NoseDown = 82f, ZoomMin = 5f, ZoomMax = 20f, PositionLag = 1f, PitchMin = 0f, PitchMax = 89f, RollLag = 0.6f, BankShare = 0f },
         };
         yield return new object[]
         {
-            new CameraValues { Type = CameraType.Rover, InvertedView = true, NoseUp = 61f, NoseDown = 77f, ZoomMin = 1.7f, ZoomMax = 13.5f, PositionLag = 0.37f, PitchMin = -33f, PitchMax = 41f },
+            new CameraValues { Type = CameraType.Rover, InvertedView = true, NoseUp = 61f, NoseDown = 77f, ZoomMin = 1.7f, ZoomMax = 13.5f, PositionLag = 0.37f, PitchMin = -33f, PitchMax = 41f, RollLag = 0.35f, BankShare = 55f },
         };
     }
 
@@ -207,7 +211,7 @@ public class CockpitTagWriterTests
     [Fact]
     public void EqualSettingsLeaveTheTextAlone()
     {
-        var mine = "[ShipCamera] \n; my rover\nLAG = 0\nprofile=Rover\ninverted=1\nnoseup=75.0\nnosedown=60\nzoom = 1.5 - 8\nlook=-60, 85\n";
+        var mine = "[ShipCamera] \n; my rover\nLAG = 0\nprofile=Rover\ninverted=1\nnoseup=75.0\nnosedown=60\nzoom = 1.5 - 8\nlook=-60, 85\nRollLag=0.20\nBANK = 75%\n";
         Assert.Equal(CockpitTags.WriteResult.Unchanged, CockpitTags.Write(mine, Player, out var text));
         Assert.Same(mine, text);
     }
