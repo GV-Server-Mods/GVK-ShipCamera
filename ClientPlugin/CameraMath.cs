@@ -280,9 +280,42 @@ public static class CameraMath
         Math.Asin(MathHelper.Clamp(Vector3D.Dot(hullRight, up), -1.0, 1.0));
 
     // Q/E or key and gamepad steering take the bank over; otherwise the hold runs through a mouse turn
-    // and the settle time after it.
+    // and the settle time after it. A negative time (a frame count lower than the last steer's, as in
+    // a world loaded after another) never holds.
     public static bool BankHoldActive(bool keysUsed, bool started, float secondsSinceMouse) =>
-        !keysUsed && started && secondsSinceMouse <= BankHoldSettleSeconds;
+        !keysUsed && started && secondsSinceMouse >= 0f && secondsSinceMouse <= BankHoldSettleSeconds;
+
+    // Review of PR #10, 2026-12-14: the bank hold's state (ShipCamera.HoldBank): the bank when the
+    // mouse turn began, and the gameplay frame the mouse last steered on. Forgotten on every seat
+    // change, release and world unload: kept, a turn begun just before leaving a seat (or a world)
+    // rolled the next ship toward the old one's bank.
+    public struct BankHoldState
+    {
+        public double? Start;
+        public int LastSteerFrame;
+
+        public bool Pending => Start.HasValue;
+
+        public void Forget()
+        {
+            Start = null;
+            LastSteerFrame = 0;
+        }
+
+        // Whether the hold runs this frame (frameSeconds is one frame's length); clears the start
+        // when it doesn't.
+        public bool Step(int frame, bool steering, bool keysUsed, float frameSeconds)
+        {
+            if (steering)
+                LastSteerFrame = frame;
+
+            if (BankHoldActive(keysUsed, steering || Start.HasValue, (frame - LastSteerFrame) * frameSeconds))
+                return true;
+
+            Start = null;
+            return false;
+        }
+    }
 
     // The hold as a turn in indicator units, on the same world axes as CameraRelativeSteer's turn.
     public static Vector3D BankHoldTurn(Vector3D hullRight, Vector3D up, Vector3D angularVelocity, double bankDrift, double fullAcceleration)

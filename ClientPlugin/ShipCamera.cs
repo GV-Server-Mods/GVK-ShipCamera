@@ -141,39 +141,31 @@ internal static class ShipCamera
         return false;
     }
 
-    // Bank hold for camera-relative steering (CameraMath.BankHoldTurn): the bank when the mouse turn
-    // began, and when the mouse last steered.
-    private static double? bankStart;
-    private static int lastSteerFrame;
+    // Bank hold for camera-relative steering (CameraMath.BankHoldTurn, BankHoldState).
+    private static CameraMath.BankHoldState bankHold;
 
-    public static bool BankHoldPending => bankStart.HasValue;
+    public static bool BankHoldPending => bankHold.Pending;
 
-    public static void ForgetBank() => bankStart = null;
+    public static void ForgetBank() => bankHold.Start = null;
 
     // Adds the bank hold to this frame's steering input. steering is true while the mouse steers;
     // keysUsed is true while Q/E or key or gamepad steering is in. Only while the camera holds
     // gravity's up and isn't turning between ups: in a loop or in space the camera's up is the ship's.
     public static void HoldBank(bool steering, bool keysUsed, ref Vector2 rotation, ref float roll)
     {
-        var frame = MySession.Static.GameplayFrameCounter;
-        if (steering)
-            lastSteerFrame = frame;
-
-        var seconds = (frame - lastSteerFrame) * Dt;
         var physics = cockpit.CubeGrid.Physics;
-        if (!CameraMath.BankHoldActive(keysUsed, steering || bankStart.HasValue, seconds)
-            || !rig.Level || physics == null)
+        if (!bankHold.Step(MySession.Static.GameplayFrameCounter, steering, keysUsed, Dt) || !rig.Level || physics == null)
         {
-            bankStart = null;
+            bankHold.Start = null;
             return;
         }
 
         var hull = cockpit.WorldMatrix;
         var bank = CameraMath.Bank(hull.Right, up);
-        if (bankStart == null)
-            bankStart = bank;
+        if (bankHold.Start == null)
+            bankHold.Start = bank;
 
-        var turn = CameraMath.BankHoldTurn(hull.Right, up, physics.AngularVelocity, bank - bankStart.Value, FullAcceleration(cockpit.CubeGrid));
+        var turn = CameraMath.BankHoldTurn(hull.Right, up, physics.AngularVelocity, bank - bankHold.Start.Value, FullAcceleration(cockpit.CubeGrid));
         CameraMath.AddTurn(turn, hull.Right, hull.Up, hull.Backward, !steering, ref rotation, ref roll);
     }
 
@@ -443,6 +435,7 @@ internal static class ShipCamera
         mainTags.Clear();
         badKeyNotes.Clear();
         tags = default;
+        bankHold.Forget();
     }
 
     // Reads the tags in use: the seat's when its Custom Data has the section, else those of the
@@ -498,6 +491,7 @@ internal static class ShipCamera
         grid = controlled.CubeGrid;
         nextGroupRefresh = 0;
         zoom = MathHelper.Clamp(zoom, values.ZoomMin, values.ZoomMax);
+        bankHold.Forget();
     }
 
     // Hands the camera back to vanilla without a jump of its target.
@@ -515,6 +509,7 @@ internal static class ShipCamera
         grid = null;
         groupGrids.Clear();
         attachedGrids.Clear();
+        bankHold.Forget();
     }
 
     // Cycles free look on Alt, mouse on camera, vanilla (MouseModes.Next).
