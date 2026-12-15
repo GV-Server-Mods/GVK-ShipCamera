@@ -353,7 +353,11 @@ public sealed class CameraRig
             rollStarted = false;
 
         var snap = fresh || !rollStarted;
-        rollLag.Step(plane ? CameraTypes.RollLagIn(s.RollLag) : rollLag.Goal, dt, snap);
+        // Review of PR #10, 2026-12-14: the follow always eases to the player's roll lag as it is now,
+        // in the rover camera too (where its share fades out) and from a new seat. Kept from an earlier
+        // plane camera, a lag of 0.6 ran for a second after switching a rover seat with roll lag 0 to
+        // the plane camera.
+        rollLag.Step(CameraTypes.RollLagIn(s.RollLag), dt, snap);
         lagShown.Step(plane ? 1f : 0f, dt, snap);
         calmBank.Step(plane && onPlanet ? MathHelper.Clamp(float.IsNaN(s.CalmBank) ? 0f : s.CalmBank, 0f, 1f) : 0f, dt, snap);
         var calm = calmBank.Value;
