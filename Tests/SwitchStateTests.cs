@@ -8,7 +8,8 @@ using Xunit;
 namespace GvkShipCamera.Tests;
 
 // Review of PR #10 (2026-12-14): state carried across a seat change, a switch of camera type or the
-// gravity edge. Finding 4: roll lag after a rover seat.
+// gravity edge. Findings 4 (roll lag after a rover seat) and 5 (INVERTED VIEW on leaving the plane
+// camera).
 public class SwitchStateTests
 {
     private const float Dt = 1f / 60f;
@@ -53,5 +54,35 @@ public class SwitchStateTests
         Assert.Contains(run.Behind.Take(180), behind => Math.Abs(behind) > 5.0);
         for (var k = 420; k < run.Behind.Count; k++)
             Assert.True(run.Behind[k] == 0.0, $"frame {k}: {run.Behind[k]:F2} degrees behind at roll lag 0");
+    }
+
+    // Level flight on a planet in the plane camera, then the rover camera (from Settings or a cockpit
+    // tag): the INVERTED VIEW label never shows, as the craft never looped.
+    [Theory]
+    [InlineData("level")]
+    [InlineData("level turn banked 60")]
+    public void LeavingThePlaneCameraNeverShowsTheLabel(string name)
+    {
+        var run = TransitionTests.Fly(PlaneTests.Flight(name), adjust: (frame, input) => Plane(input, frame < 60));
+        for (var k = 0; k < run.Shares.Count; k++)
+            Assert.True(run.Shares[k] == 0f, $"frame {k}: the label at {run.Shares[k]:F2}");
+    }
+
+    // A loop entered while the rover camera is still easing in from the plane camera shows the label
+    // again, and it fades in instead of jumping.
+    [Fact]
+    public void ALoopAfterLeavingThePlaneCameraShowsTheLabel()
+    {
+        var run = TransitionTests.Fly(Flights.Loop(120.0), adjust: (frame, input) =>
+        {
+            input = Plane(input, frame < 20);
+            input.Settings.LevelOnly = false;
+            return input;
+        });
+
+        Assert.Contains(run.Shares, share => share > 0.9f);
+        for (var k = 1; k < run.Shares.Count; k++)
+            Assert.True(Math.Abs(run.Shares[k] - run.Shares[k - 1]) <= Dt / CameraMath.ManeuverCutSeconds * 1.5f + 1e-4f,
+                $"frame {k}: the label jumped from {run.Shares[k - 1]:F2} to {run.Shares[k]:F2}");
     }
 }

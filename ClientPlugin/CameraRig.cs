@@ -163,6 +163,8 @@ public sealed class CameraRig
     // The INVERTED VIEW label's opacity, and whether it is fading after a switch of camera type.
     private float label;
     private bool labelFading;
+    // The ship camera's share is easing out after a switch from the plane camera, with no loop.
+    private bool leftPlane;
 
     // The ship camera is wanted: for a loop, or for the plane camera.
     private bool ShipWanted => Maneuver || plane;
@@ -325,8 +327,13 @@ public sealed class CameraRig
         ArmPitch = Pitch - PlaceDrop(input.Settings) - carry * CarryLeft;
         lastHull = hull;
 
-        var shown = onPlanet && !plane ? Share(progress) : 0f;
-        labelFading = !fresh && (labelFading || plane != wasPlane);
+        // Review of PR #10, 2026-12-14: after a switch from the plane camera the ship camera's share
+        // eases out with no loop, and the label faded in to about half and out again in level
+        // flight. It shows again, fading in, if a loop starts before the ease ends.
+        var wasLeaving = leftPlane;
+        leftPlane = !plane && !fresh && !Maneuver && progress > 0f && (leftPlane || wasPlane);
+        var shown = onPlanet && !plane && !leftPlane ? Share(progress) : 0f;
+        labelFading = !fresh && (labelFading || plane != wasPlane || wasLeaving && !leftPlane);
         if (labelFading)
         {
             var step = dt / CameraMath.ManeuverCutSeconds;
