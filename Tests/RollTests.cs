@@ -107,7 +107,8 @@ public class RollTests
             Assert.Equal(run.Views[k], run.Pictures[k]);
     }
 
-    // The rover camera and its loop view (INVERTED VIEW) never roll, whatever the two settings say.
+    // The rover camera and its loop view (INVERTED VIEW) never roll, whatever the two settings say,
+    // and the mouse's steering axes stay the rover's.
     [Theory]
     [MemberData(nameof(Names))]
     public void TheRoverIsUntouched(string name)
@@ -125,6 +126,10 @@ public class RollTests
             Assert.Equal(plain.Views[k], run.Views[k]);
             Assert.Equal(run.Views[k], run.Pictures[k]);
             Assert.Equal(plain.Shares[k], run.Shares[k]);
+            // The mouse steers as before too (rover steering is not the picture's).
+            Assert.Equal(0.0, run.Rolls[k]);
+            Assert.Equal(plain.Steering[k], run.Steering[k]);
+            Assert.Equal(plain.SteerUps[k], run.SteerUps[k]);
         }
     }
 
@@ -147,14 +152,22 @@ public class RollTests
 
     // ---- Steering ----
 
-    // Only the picture rolls: the view's direction, the rig's up and the mouse's steering axes are
-    // the same frame for frame at every setting, so steering stays in the hull's axes
-    // (PlaneTests.SteeringAxesAreTheHullsAxes) and the plane flies exactly as before.
+    // Owner, 2026-12-14: the mouse steers by the screen. The view's direction and the rig's up are the
+    // same frame for frame at every setting; the mouse's axes are the plane's own wings and up turned
+    // about the nose by the picture's roll, so at bank share 100% and roll lag 0 they are exactly the
+    // plane's axes and the plane flies exactly as before.
     [Theory]
     [MemberData(nameof(Names))]
-    public void SteeringAndAimNeverChange(string name)
+    public void AimNeverChangesAndSteeringFollowsThePicture(string name)
     {
         var plain = Fly(Flight(name), 0f, 100f);
+        for (var k = 0; k < plain.Views.Count; k++)
+        {
+            Assert.Equal(0.0, plain.Rolls[k]);
+            Assert.True(Vector3D.Distance(plain.Steering[k], plain.Hulls[k].Right) < 1e-6, $"frame {k}");
+            Assert.True(Vector3D.Distance(plain.SteerUps[k], plain.Hulls[k].Up) < 1e-6, $"frame {k}");
+        }
+
         foreach (var (lag, share) in Sweep())
         {
             var run = Fly(Flight(name), lag, share);
@@ -162,11 +175,21 @@ public class RollTests
             {
                 Assert.Equal(plain.Views[k], run.Views[k]);
                 Assert.Equal(plain.Ups[k], run.Ups[k]);
-                Assert.Equal(plain.Steering[k], run.Steering[k]);
-                Assert.True(Vector3D.Distance(run.Steering[k], run.Hulls[k].Right) < 1e-6, $"lag {lag} share {share} frame {k}");
                 Assert.Equal(run.Views[k].Forward, run.Pictures[k].Forward);
+                var hull = run.Hulls[k];
+                Assert.True(Vector3D.Distance(run.Steering[k], Turn(hull.Right, hull.Forward, run.Rolls[k])) < 1e-6, $"lag {lag} share {share} frame {k}");
+                Assert.True(Vector3D.Distance(run.SteerUps[k], Turn(hull.Up, hull.Forward, run.Rolls[k])) < 1e-6, $"lag {lag} share {share} frame {k}");
+                // The picture's roll from the plane's, measured on screen.
+                Assert.InRange(Math.Abs(Angle(run.Views[k].Up, run.Pictures[k].Up, run.Views[k].Forward) - run.Rolls[k]), 0.0, 1e-6);
             }
         }
+    }
+
+    // v turned by degrees about axis, right-handed.
+    internal static Vector3D Turn(Vector3D v, Vector3D axis, double degrees)
+    {
+        var angle = MathHelper.ToRadians(degrees);
+        return v * Math.Cos(angle) + Vector3D.Cross(axis, v) * Math.Sin(angle) + axis * (Vector3D.Dot(axis, v) * (1.0 - Math.Cos(angle)));
     }
 
     // ---- Bank share ----

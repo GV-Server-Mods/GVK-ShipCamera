@@ -758,12 +758,13 @@ internal static class ShipCamera
     // ship as the camera sees it, even upside down. Pitch is about the hull's level right, not the
     // lagging camera's, so a pull-up in a hard turn doesn't roll the ship. It uses the camera's up,
     // so in a loop its axes turn to the cockpit's with the same ease as the view, and pulling back
-    // keeps pulling the nose up over the top.
+    // keeps pulling the nose up over the top. In the plane camera the axes also turn with the
+    // picture's roll (bank share, roll lag), so the mouse steers by the screen (CameraRig.SteeringAxes).
     public static void SteerFromCamera(Vector2 mouse, out Vector2 rotation, out float roll)
     {
         var hull = cockpit.WorldMatrix;
-        var right = CameraMath.SteeringRight(rig.SteeringHeading(hull), up, heading);
-        CameraMath.CameraRelativeSteer(mouse, right, up, hull.Right, hull.Up, hull.Backward, out rotation, out roll);
+        rig.SteeringAxes(hull, out var right, out var steerUp);
+        CameraMath.CameraRelativeSteer(mouse, right, steerUp, hull.Right, hull.Up, hull.Backward, out rotation, out roll);
     }
 
     private static Vector3D AboveGround(Vector3D position)

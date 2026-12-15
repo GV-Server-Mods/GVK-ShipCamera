@@ -224,6 +224,10 @@ public sealed class CameraRig
     // The picture's angle behind its roll target this frame, in degrees (0 without roll lag).
     public double RollBehind { get; private set; }
 
+    // The picture's roll from Up about the look line, in degrees: bank share and roll lag together.
+    // 0 exactly without them, and always in the rover camera once a switch has eased out.
+    public double PictureRoll { get; private set; }
+
     private bool Easing => cutElapsed < LatchCutSeconds;
 
     public bool Turning => progress > 0f && progress < 1f;
@@ -347,7 +351,8 @@ public sealed class CameraRig
         var lag = rollLag.Value;
         var shown = lagShown.Value;
 
-        var target = calm > 0f ? Rotate(baseUp, look, -calm * BankWeight(look, baseUp, out var bank) * bank) : baseUp;
+        var offset = calm > 0f ? -calm * BankWeight(look, baseUp, out var bank) * bank : 0.0;
+        var target = Rotate(baseUp, look, offset);
         if (fresh || !rollStarted || dt <= 0f)
             rollSpeed = lagAngle = 0.0;
         else
@@ -364,6 +369,7 @@ public sealed class CameraRig
 
         RollBehind = lagAngle * shown;
         ViewUp = RollBehind == 0.0 ? target : Rotate(target, look, -RollBehind);
+        PictureRoll = offset - RollBehind;
         lastRollTarget = target;
         lastFollowUp = lagAngle == 0.0 ? target : Rotate(target, look, -lagAngle);
         rollStarted = true;
@@ -450,6 +456,24 @@ public sealed class CameraRig
         var angle = MathHelper.ToRadians(degrees);
         var cos = Math.Cos(angle);
         return v * cos + Vector3D.Cross(axis, v) * Math.Sin(angle) + axis * (Vector3D.Dot(axis, v) * (1.0 - cos));
+    }
+
+    // Owner, 2026-12-14: in the plane camera the mouse steers by what is on screen. The axes mouse up
+    // and down and left and right turn about: the steering right (SteeringHeading, CameraMath.
+    // SteeringRight) and the camera's up, both turned by the picture's roll (bank share and roll lag)
+    // about the plane's nose. Turned about the nose, not the look line, they stay at right angles to
+    // it, so a pure mouse pitch or turn never asks for roll; the look line sits a few degrees off the
+    // nose, so the nose's path on screen can lean off the mouse's by a fraction of a degree
+    // (SteeringFeelTests). Without a picture roll they are exactly the axes before.
+    public void SteeringAxes(MatrixD hull, out Vector3D right, out Vector3D up)
+    {
+        right = CameraMath.SteeringRight(SteeringHeading(hull), Up, Heading);
+        up = Up;
+        if (PictureRoll == 0.0)
+            return;
+
+        right = Rotate(right, hull.Forward, PictureRoll);
+        up = Rotate(up, hull.Forward, PictureRoll);
     }
 
     // The heading the mouse's steering axes use: the level camera's target while it is on screen

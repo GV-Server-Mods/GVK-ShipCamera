@@ -84,7 +84,8 @@ public class PlaneTests
         Assert.True(run.MostChange() <= run.PlaneChange() + 15.0, $"change {run.MostChange():F1} against the plane's {run.PlaneChange():F1}");
     }
 
-    // The mouse's steering axes are the hull's own: camera-relative steering hands the mouse to the
+    // With no roll lag and the whole bank (the picture is the plane's), the mouse's steering axes are
+    // the hull's own (RollTests and SteeringFeelTests cover the rest): camera-relative steering hands the mouse to the
     // gyros unchanged, as vanilla does (MyShipController.MoveAndRotate caps rotation / 20 inside a
     // circle of 1, as CameraMath.CameraRelativeSteer does, and with no roll the two caps agree).
     [Theory]
@@ -99,7 +100,7 @@ public class PlaneTests
             Assert.True(Vector3D.Distance(run.Steering[k], hull.Right) < 1e-6, $"frame {k}");
             foreach (var mouse in mice)
             {
-                CameraMath.CameraRelativeSteer(mouse, run.Steering[k], run.Ups[k], hull.Right, hull.Up, hull.Backward, out var rotation, out var roll);
+                CameraMath.CameraRelativeSteer(mouse, run.Steering[k], run.SteerUps[k], hull.Right, hull.Up, hull.Backward, out var rotation, out var roll);
                 var vanilla = mouse.Length() > CameraMath.FullTorqueInput ? mouse * (CameraMath.FullTorqueInput / mouse.Length()) : mouse;
                 Assert.True((rotation - vanilla).Length() < 1e-3f, $"frame {k}, mouse {mouse}: {rotation}");
                 Assert.True(Math.Abs(roll) < 1e-4f, $"frame {k}, mouse {mouse}: roll {roll}");
