@@ -51,11 +51,6 @@ public static class MouseModes
     public const bool DefaultCameraRelative = SteeringDefault != CameraSteering.Off;
     public const bool DefaultStepAside = SteeringDefault == CameraSteering.OnUnlessGyroOverride;
 
-    // The steering a seat uses: always on for a seat whose Custom Data asks for it (a
-    // [Flight Assist] section with mouse aim, FlightAssist.SteersByPicture), else the setting.
-    public static CameraSteering Effective(CameraSteering setting, bool flightAssistSeat) =>
-        flightAssistSeat ? CameraSteering.AlwaysOn : setting;
-
     // Camera-relative steering (free look on Alt) applies only in the seat flying the grid, never
     // when Off, and with OnUnlessGyroOverride not while a gyro has override on: a
     // flight-assist script or mod then flies the ship and reads the cockpit's mouse and roll input

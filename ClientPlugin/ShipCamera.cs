@@ -142,14 +142,6 @@ internal static class ShipCamera
         return false;
     }
 
-    // The steering this seat uses (MouseModes.Effective): always on while its Custom Data has a
-    // [Flight Assist] section with mouse aim (FlightAssist.SteersByPicture), read live, every
-    // steering update, at the cost of a reference check while the text is unchanged.
-    private static readonly FlightAssistReader flightAssist = new FlightAssistReader();
-
-    public static CameraSteering Steering(MyShipController controller) =>
-        MouseModes.Effective(Config.Steering, flightAssist.Read(controller.EntityId, controller.CustomData));
-
     // Bank hold for camera-relative steering (CameraMath.BankHoldTurn, BankHoldState).
     private static CameraMath.BankHoldState bankHold;
 
@@ -450,6 +442,7 @@ internal static class ShipCamera
         seatTags.Clear();
         mainTags.Clear();
         badKeyNotes.Clear();
+        hits.Clear();
         tags = default;
         tagsFromMain = false;
         pendingLook = Vector2.Zero;

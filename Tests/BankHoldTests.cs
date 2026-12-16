@@ -234,6 +234,31 @@ public class BankHoldTests
         Assert.False(hold.Pending);
     }
 
+    // A mouse turn, then Alt free look (or first person) for a few frames: no step runs then, and the
+    // player may roll with Q/E. Back in the camera within the settle time, the old bank is forgotten.
+    [Fact]
+    public void AFrameWithoutAStepForgetsTheBank()
+    {
+        var hold = new CameraMath.BankHoldState();
+        Assert.True(hold.Step(36000, true, false, 1f / 60f));
+        hold.Start = 0.4;
+        Assert.True(hold.Step(36001, false, false, 1f / 60f));
+        Assert.True(hold.Pending);
+        Assert.False(hold.Step(36005, false, false, 1f / 60f));
+        Assert.False(hold.Pending);
+    }
+
+    // Two steps on one frame (a second MoveAndRotate call) keep the hold.
+    [Fact]
+    public void ASecondStepOnTheSameFrameKeepsTheBank()
+    {
+        var hold = new CameraMath.BankHoldState();
+        Assert.True(hold.Step(36000, true, false, 1f / 60f));
+        hold.Start = 0.4;
+        Assert.True(hold.Step(36000, false, false, 1f / 60f));
+        Assert.True(hold.Pending);
+    }
+
     // MyGridGyroSystem never divides by less than 125000 kg m² of inertia.
     [Fact]
     public void FullAccelerationUsesTheGameInertiaFloor()

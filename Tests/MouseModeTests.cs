@@ -77,19 +77,6 @@ public class MouseModeTests
         Assert.Equal(CameraSteering.Off, MouseModes.SteeringFrom(false, MouseModes.DefaultStepAside));
     }
 
-    // Owner, 2026-12-15: a seat with a [Flight Assist] section steers by the picture whatever the
-    // setting, through a gyro override too; without one the setting applies.
-    [Theory]
-    [InlineData(CameraSteering.Off)]
-    [InlineData(CameraSteering.AlwaysOn)]
-    [InlineData(CameraSteering.OnUnlessGyroOverride)]
-    public void AFlightAssistSeatAlwaysSteersByThePicture(CameraSteering setting)
-    {
-        Assert.Equal(CameraSteering.AlwaysOn, MouseModes.Effective(setting, flightAssistSeat: true));
-        Assert.True(MouseModes.SteersRelativeToCamera(true, MouseModes.Effective(setting, true), gyrosOverridden: true));
-        Assert.Equal(setting, MouseModes.Effective(setting, flightAssistSeat: false));
-    }
-
     // Picking a choice saves values that read back as that choice, and the PluginHub build, which reads
     // only the camera-relative value, sees it off exactly when the choice is Off.
     [Theory]
