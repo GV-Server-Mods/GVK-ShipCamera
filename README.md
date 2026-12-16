@@ -44,7 +44,7 @@ Switching the type while seated eases: the view turns between the level camera a
 
 A builder can set the camera for a vehicle in its cockpit's **Custom Data**, so a plane flies with the plane camera and a rover with the rover camera without each player changing settings.
 
-The easy way: set the camera up the way you like it in Settings, sit in the cockpit, and press **Save my settings to this cockpit** at the bottom of Settings. It writes your own settings as the section below, with every key in the table, and replaces only an existing section of its own; everything else in the Custom Data stays as it was. Not seated, in a seat whose terminal settings you can't change (another faction's cockpit, or a passenger seat on its grid), or with its Custom Data too full, it copies the section to the clipboard instead, to paste into a cockpit's Custom Data later.
+The easy way: set the camera up the way you like it in Settings, sit in the cockpit, and press **Save to this cockpit** at the bottom of Settings. It writes your own settings as the section below, with every key in the table, and replaces only an existing section of its own; everything else in the Custom Data stays as it was. Not seated, in a seat whose terminal settings you can't change (another faction's cockpit, or a passenger seat on its grid), or with its Custom Data too full, it copies the section to the clipboard instead, to paste into a cockpit's Custom Data later.
 
 By hand, paste this into the cockpit's Custom Data and keep the lines you want:
 

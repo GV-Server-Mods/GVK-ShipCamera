@@ -5,7 +5,7 @@ using Xunit;
 
 namespace GvkShipCamera.Tests;
 
-// Owner, 2026-12-14: the "Save my settings to this cockpit" button (CockpitTags.Write). These pin that
+// Owner, 2026-12-14: the "Save to this cockpit" button (until 2026-12-15 "Save my settings to this cockpit") (CockpitTags.Write). These pin that
 // it replaces only our section, keeps every other byte and the text's line endings, writes what the
 // parser reads back, is stable on a second press, never writes past the game's limit, and that the
 // tags it writes change nothing on screen for the player who wrote them.

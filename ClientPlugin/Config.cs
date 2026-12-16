@@ -305,7 +305,9 @@ public class Config : INotifyPropertyChanged
     }
 
     // The settings generator binds buttons to static methods, in this order after every setting.
-    [Button("Save my settings to this cockpit", "Writes your camera settings (camera type, inverted view,\nnose angles, zoom range, position lag, look limits,\nplane roll lag, bank share and speed pull-back) into the Custom Data of the seat you sit in, as a\n[Rover/Plane Camera] section, so the cockpit sets them for everyone who flies it.\nOnly that section is replaced; anything else in the\nCustom Data stays as it is.\nNot seated, or the cockpit can't take it: the section\nis copied to the clipboard, to paste into a cockpit's Custom Data")]
+    // A default button is a fixed width and doesn't shrink its text (SettingsTextFitTests). Owner,
+    // 2026-12-15: "Save my settings to this cockpit" ran past both ends of it.
+    [Button("Save to this cockpit", "Writes your camera settings (camera type, inverted view,\nnose angles, zoom range, position lag, look limits,\nplane roll lag, bank share and speed pull-back) into the Custom Data of the seat you sit in, as a\n[Rover/Plane Camera] section, so the cockpit sets them for everyone who flies it.\nOnly that section is replaced; anything else in the\nCustom Data stays as it is.\nNot seated, or the cockpit can't take it: the section\nis copied to the clipboard, to paste into a cockpit's Custom Data")]
     public static void SaveToCockpit() => ShipCamera.SaveSettingsToCockpit();
 
     [Button("Reset to defaults", "Puts every setting back to its default, the mouse mode and key included")]
