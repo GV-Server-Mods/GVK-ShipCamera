@@ -227,10 +227,11 @@ public static class CockpitTags
         return !needed || at > from;
     }
 
-    private static bool Is(string text, int start, int stop, string word) =>
+    // Also used by FlightAssist.SteersByPicture.
+    internal static bool Is(string text, int start, int stop, string word) =>
         stop - start == word.Length && string.Compare(text, start, word, 0, word.Length, StringComparison.OrdinalIgnoreCase) == 0;
 
-    private static void Trim(string text, ref int start, ref int stop)
+    internal static void Trim(string text, ref int start, ref int stop)
     {
         while (start < stop && char.IsWhiteSpace(text[start]))
             start++;

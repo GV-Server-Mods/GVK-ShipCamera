@@ -450,6 +450,8 @@ internal static class ShipCamera
         seatTags.Clear();
         mainTags.Clear();
         badKeyNotes.Clear();
+        flightAssist.Clear();
+        hits.Clear();
         tags = default;
         tagsFromMain = false;
         pendingLook = Vector2.Zero;

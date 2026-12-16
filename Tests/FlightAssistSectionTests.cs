@@ -59,6 +59,27 @@ public class FlightAssistSectionTests
         Assert.False(reader.Read(2, null));
     }
 
+    // Only the first CockpitTags.TextLimit characters are read, as for our own section.
+    [Fact]
+    public void ASectionPastTheTextLimitIsNotRead()
+    {
+        var filler = new string('x', CockpitTags.TextLimit) + "\n";
+        Assert.False(FlightAssist.SteersByPicture(filler + "[Flight Assist]\n"));
+        Assert.True(FlightAssist.SteersByPicture("[Flight Assist]\n" + filler));
+    }
+
+    // A world unload clears the reader; the next read starts afresh.
+    [Fact]
+    public void ClearingTheReaderForgetsTheText()
+    {
+        var reader = new FlightAssistReader();
+        var text = "[Flight Assist]\n";
+        Assert.True(reader.Read(1, text));
+        reader.Clear();
+        Assert.False(reader.Read(1, Ours));
+        Assert.True(reader.Read(1, text));
+    }
+
     // The section is only read: saving our own section leaves [Flight Assist] byte for byte, and the
     // cockpit still steers by the picture afterwards.
     [Fact]

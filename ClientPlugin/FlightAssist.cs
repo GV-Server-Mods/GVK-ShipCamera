@@ -18,54 +18,68 @@ public static class FlightAssist
     // As the script finds it: a "[Flight Assist]" line in any letter case, read up to the next
     // section or a "---" line (where MyIni's free text starts); the key's value as MyIni reads a
     // boolean (true/yes/1/on, false/no/0/off), anything else leaves mouse aim on, its default.
+    // Review of main, 2026-12-15: reads the first CockpitTags.TextLimit characters, as the cockpit tag
+    // reader does, by index, allocating nothing: a script rewriting the Custom Data runs it each time.
     public static bool SteersByPicture(string customData)
     {
         if (string.IsNullOrEmpty(customData))
             return false;
 
+        const string header = "[" + Section + "]";
+        var end = Math.Min(customData.Length, CockpitTags.TextLimit);
         var found = false;
         var inSection = false;
         var mouseAim = true;
-        for (var pos = 0; pos < customData.Length;)
+        for (var pos = 0; pos < end;)
         {
-            var lineEnd = customData.IndexOf('\n', pos);
+            var lineEnd = customData.IndexOf('\n', pos, end - pos);
+            if (lineEnd < 0)
+                lineEnd = end;
             var start = pos;
-            var stop = lineEnd < 0 ? customData.Length : lineEnd;
-            pos = lineEnd < 0 ? customData.Length : lineEnd + 1;
-            var line = customData.Substring(start, stop - start).Trim();
-            if (line.Length == 0)
+            var stop = lineEnd;
+            pos = lineEnd + 1;
+            CockpitTags.Trim(customData, ref start, ref stop);
+            if (start == stop)
                 continue;
 
-            if (line == "---")
+            if (CockpitTags.Is(customData, start, stop, "---"))
                 break;
 
-            if (line[0] == '[')
+            if (customData[start] == '[')
             {
-                inSection = string.Equals(line, "[" + Section + "]", StringComparison.OrdinalIgnoreCase);
+                inSection = CockpitTags.Is(customData, start, stop, header);
                 found |= inSection;
                 continue;
             }
 
-            if (!inSection || line[0] == ';')
+            if (!inSection || customData[start] == ';')
                 continue;
 
-            var equals = line.IndexOf('=');
-            if (equals < 0 || !string.Equals(line.Substring(0, equals).Trim(), MouseAimKey, StringComparison.OrdinalIgnoreCase))
+            var equals = customData.IndexOf('=', start, stop - start);
+            if (equals < 0)
                 continue;
 
-            var value = line.Substring(equals + 1).Trim();
-            if (IsAny(value, "false", "no", "0", "off"))
+            var keyStart = start;
+            var keyStop = equals;
+            CockpitTags.Trim(customData, ref keyStart, ref keyStop);
+            if (!CockpitTags.Is(customData, keyStart, keyStop, MouseAimKey))
+                continue;
+
+            var valueStart = equals + 1;
+            var valueStop = stop;
+            CockpitTags.Trim(customData, ref valueStart, ref valueStop);
+            if (IsAny(customData, valueStart, valueStop, "false", "no", "0", "off"))
                 mouseAim = false;
-            else if (IsAny(value, "true", "yes", "1", "on"))
+            else if (IsAny(customData, valueStart, valueStop, "true", "yes", "1", "on"))
                 mouseAim = true;
         }
 
         return found && mouseAim;
     }
 
-    private static bool IsAny(string value, string a, string b, string c, string d) =>
-        string.Equals(value, a, StringComparison.OrdinalIgnoreCase) || string.Equals(value, b, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(value, c, StringComparison.OrdinalIgnoreCase) || string.Equals(value, d, StringComparison.OrdinalIgnoreCase);
+    private static bool IsAny(string text, int start, int stop, string a, string b, string c, string d) =>
+        CockpitTags.Is(text, start, stop, a) || CockpitTags.Is(text, start, stop, b)
+        || CockpitTags.Is(text, start, stop, c) || CockpitTags.Is(text, start, stop, d);
 }
 
 // The seat's answer, read again only when its Custom Data changes. The game stores a new string on
@@ -85,5 +99,13 @@ public sealed class FlightAssistReader
         text = customData ?? string.Empty;
         steersByPicture = FlightAssist.SteersByPicture(text);
         return steersByPicture;
+    }
+
+    // Drops the last seat's text, so a closed world's Custom Data isn't kept after it unloads.
+    public void Clear()
+    {
+        block = 0;
+        text = null;
+        steersByPicture = false;
     }
 }
