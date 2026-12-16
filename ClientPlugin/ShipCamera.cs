@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using ClientPlugin.Settings;
 using HarmonyLib;
 using Havok;
@@ -8,6 +9,7 @@ using Sandbox.Engine.Platform.VideoMode;
 using Sandbox.Engine.Utils;
 using Sandbox.Game.Entities;
 using Sandbox.Game.Entities.Character;
+using Sandbox.Game.Entities.Cube;
 using Sandbox.Game.Entities.Debris;
 using Sandbox.Game.GameSystems;
 using Sandbox.Game.Gui;
@@ -84,6 +86,8 @@ internal static class ShipCamera
     private static bool underground;
     private static CameraMath.UpLatch upLatch;
     private static float zoom = StartZoom;
+    // The plane camera's speed pull-back, as a share of the distance (CameraMath.StepPullBack).
+    private static CameraMath.Smoothed pullBack;
     private static Vector3D lagged;
     private static Vector2 pendingLook;
     // The plane camera's share of the framing (CameraTypes.StepShare), and this frame's framing.
@@ -138,39 +142,39 @@ internal static class ShipCamera
         return false;
     }
 
-    // Bank hold for camera-relative steering (CameraMath.BankHoldTurn): the bank when the mouse turn
-    // began, and when the mouse last steered.
-    private static double? bankStart;
-    private static int lastSteerFrame;
+    // The steering this seat uses (MouseModes.Effective): always on while its Custom Data has a
+    // [Flight Assist] section with mouse aim (FlightAssist.SteersByPicture), read live, every
+    // steering update, at the cost of a reference check while the text is unchanged.
+    private static readonly FlightAssistReader flightAssist = new FlightAssistReader();
 
-    public static bool BankHoldPending => bankStart.HasValue;
+    public static CameraSteering Steering(MyShipController controller) =>
+        MouseModes.Effective(Config.Steering, flightAssist.Read(controller.EntityId, controller.CustomData));
 
-    public static void ForgetBank() => bankStart = null;
+    // Bank hold for camera-relative steering (CameraMath.BankHoldTurn, BankHoldState).
+    private static CameraMath.BankHoldState bankHold;
+
+    public static bool BankHoldPending => bankHold.Pending;
+
+    public static void ForgetBank() => bankHold.Start = null;
 
     // Adds the bank hold to this frame's steering input. steering is true while the mouse steers;
     // keysUsed is true while Q/E or key or gamepad steering is in. Only while the camera holds
     // gravity's up and isn't turning between ups: in a loop or in space the camera's up is the ship's.
     public static void HoldBank(bool steering, bool keysUsed, ref Vector2 rotation, ref float roll)
     {
-        var frame = MySession.Static.GameplayFrameCounter;
-        if (steering)
-            lastSteerFrame = frame;
-
-        var seconds = (frame - lastSteerFrame) * Dt;
         var physics = cockpit.CubeGrid.Physics;
-        if (!CameraMath.BankHoldActive(keysUsed, steering || bankStart.HasValue, seconds)
-            || !rig.Level || physics == null)
+        if (!bankHold.Step(MySession.Static.GameplayFrameCounter, steering, keysUsed, Dt) || !rig.Level || physics == null)
         {
-            bankStart = null;
+            bankHold.Start = null;
             return;
         }
 
         var hull = cockpit.WorldMatrix;
         var bank = CameraMath.Bank(hull.Right, up);
-        if (bankStart == null)
-            bankStart = bank;
+        if (bankHold.Start == null)
+            bankHold.Start = bank;
 
-        var turn = CameraMath.BankHoldTurn(hull.Right, up, physics.AngularVelocity, bank - bankStart.Value, FullAcceleration(cockpit.CubeGrid));
+        var turn = CameraMath.BankHoldTurn(hull.Right, up, physics.AngularVelocity, bank - bankHold.Start.Value, FullAcceleration(cockpit.CubeGrid));
         CameraMath.AddTurn(turn, hull.Right, hull.Up, hull.Backward, !steering, ref rotation, ref roll);
     }
 
@@ -224,39 +228,37 @@ internal static class ShipCamera
         PitchMax = Config.PitchMax,
         RollLag = Config.PlaneRollLag,
         BankShare = Config.PlaneBankShare,
+        PullBack = Config.PlanePullBack,
     };
 
     // Owner, 2026-12-14: the settings button. Writes the player's own settings (never the tags in use,
     // which would copy a cockpit's tags onto itself) into the Custom Data of the seat they sit in,
-    // through the setter the terminal's Custom Data window uses, which syncs to the server. The server
-    // checks ownership and kicks a client that fails it (MyReplicableRightsValidator.HasRights), so the
-    // same check runs here first: HasLocalPlayerAccess is owner, faction share or no owner, or an admin
-    // using terminals.
+    // through the setter the terminal's Custom Data window uses, which syncs to the server. It writes
+    // only when the terminal would let the player change the block (CockpitTags.Save).
     // Owner, 2026-12-14: when it can't write (not seated, no access, Custom Data full) it copies the
     // section to the clipboard instead, to paste into a cockpit's Custom Data later.
     public static void SaveSettingsToCockpit()
     {
-        if (!(MySession.Static?.ControlledEntity is MyCockpit seat) || seat.Closed)
+        var seat = MySession.Static?.ControlledEntity as MyCockpit;
+        var seated = seat != null && !seat.Closed;
+        var mayChange = seated && seat.CanLocalPlayerChangeValue();
+        string text = null;
+        var result = mayChange ? CockpitTags.Write(seat.CustomData, PlayerValues(), out text) : CockpitTags.WriteResult.Unchanged;
+        switch (CockpitTags.Save(seated, mayChange, result))
         {
-            CopyInstead("Rover Camera: settings copied to the clipboard, paste them into a cockpit's Custom Data", false);
-            return;
+            case CockpitTags.SaveOutcome.CopyNotSeated:
+                CopyInstead("Rover Camera: settings copied to the clipboard, paste them into a cockpit's Custom Data", false);
+                return;
+            case CockpitTags.SaveOutcome.CopyRefused:
+                CopyInstead("Rover Camera: you can't edit this cockpit's Custom Data, so the settings were copied to the clipboard", true);
+                return;
+            case CockpitTags.SaveOutcome.CopyTooLong:
+                CopyInstead("Rover Camera: this cockpit's Custom Data is too full, so the settings were copied to the clipboard", true);
+                return;
+            case CockpitTags.SaveOutcome.Write:
+                seat.CustomData = text;
+                break;
         }
-
-        if (!seat.HasLocalPlayerAccess())
-        {
-            CopyInstead("Rover Camera: you can't edit this cockpit's Custom Data, so the settings were copied to the clipboard", true);
-            return;
-        }
-
-        var result = CockpitTags.Write(seat.CustomData, PlayerValues(), out var text);
-        if (result == CockpitTags.WriteResult.TooLong)
-        {
-            CopyInstead("Rover Camera: this cockpit's Custom Data is too full, so the settings were copied to the clipboard", true);
-            return;
-        }
-
-        if (result == CockpitTags.WriteResult.Written)
-            seat.CustomData = text;
 
         MyAPIGateway.Utilities.ShowNotification(Config.UseCockpitTags
             ? "Rover Camera: settings saved to this cockpit"
@@ -298,6 +300,9 @@ internal static class ShipCamera
         values = Values();
         var plane = PlaneCamera;
         planeShare = CameraTypes.StepShare(planeShare, plane, Dt, snap);
+        // Review of PR #10, 2026-12-14: a live tag edit or Use cockpit tags switched on can narrow the
+        // zoom range while seated; the zoom follows at once, as when sitting.
+        zoom = MathHelper.Clamp(zoom, values.ZoomMin, values.ZoomMax);
         framing = CameraTypes.Mix(new CameraTypes.Framing { PivotLevel = Config.PivotLevel, ChasePitch = Config.ChasePitch, LookUpFraming = Config.LookUpFraming },
             CameraTypes.PlaneFraming(Config.PlanePivotLevel, Config.PlaneChasePitch), planeShare);
         rig.Step(Input(controlled, gravity, snap, take, plane), Dt);
@@ -419,6 +424,10 @@ internal static class ShipCamera
         var full = MyGuiManager.GetFullscreenRectangle();
         var safe = MyGuiManager.GetSafeFullscreenRectangle();
         var hud = MyGuiManager.GetHudSize();
+        // Review of PR #10, 2026-12-14: a window with no size (minimised) has nothing to divide by.
+        if (safe.Width <= 0 || safe.Height <= 0 || hud.X <= 0f || hud.Y <= 0f)
+            return;
+
         var position = new Vector2(crosshair.Position.X * (full.Width / safe.Width) / hud.X,
             crosshair.Position.Y * (full.Height / safe.Height) / hud.Y + ShipUpLabelDrop);
         if (MyVideoSettingsManager.IsTripleHead())
@@ -428,7 +437,10 @@ internal static class ShipCamera
             ShipUpColor * alpha, MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_CENTER, useFullClientArea: true);
     }
 
-    // Drops every grid reference, so a closed world's grids aren't kept alive after it unloads.
+    // Drops every grid reference, so a closed world's grids aren't kept alive after it unloads, and
+    // the state of the last seat. Review of PR #10, 2026-12-14: the collision sphere is released here,
+    // with the world, not when the plugin is disposed: the game shuts Havok down before it disposes
+    // plugins (MySandboxGame.EndLoop, then Dispose), and the next world makes a new one.
     public static void Reset()
     {
         cockpit = null;
@@ -439,6 +451,14 @@ internal static class ShipCamera
         mainTags.Clear();
         badKeyNotes.Clear();
         tags = default;
+        tagsFromMain = false;
+        pendingLook = Vector2.Zero;
+        bankHold.Forget();
+        if (hasSphere)
+        {
+            hasSphere = false;
+            sphere.RemoveReference();
+        }
     }
 
     // Reads the tags in use: the seat's when its Custom Data has the section, else those of the
@@ -494,6 +514,7 @@ internal static class ShipCamera
         grid = controlled.CubeGrid;
         nextGroupRefresh = 0;
         zoom = MathHelper.Clamp(zoom, values.ZoomMin, values.ZoomMax);
+        bankHold.Forget();
     }
 
     // Hands the camera back to vanilla without a jump of its target.
@@ -511,6 +532,9 @@ internal static class ShipCamera
         grid = null;
         groupGrids.Clear();
         attachedGrids.Clear();
+        tagsFromMain = false;
+        pendingLook = Vector2.Zero;
+        bankHold.Forget();
     }
 
     // Cycles free look on Alt, mouse on camera, vanilla (MouseModes.Next).
@@ -523,9 +547,31 @@ internal static class ShipCamera
         Config.Mode = MouseModes.Next(Config.Mode, flying);
         rig.YawOffset = 0f;
         rig.PitchOffset = 0f;
-        ConfigStorage.Save(Config);
+        SaveConfig();
         var label = MouseModes.Label(MouseModes.Effective(Config.Mode, flying));
         MyAPIGateway.Utilities.ShowNotification(flying ? "Rover Camera: " + label : "Rover Camera: passenger seat, " + label, 1500);
+    }
+
+    private static bool saveFailureNoted;
+
+    // Review of PR #10, 2026-12-14: saving the settings file fails while another program holds it
+    // (antivirus, cloud sync, an editor). Inside the camera's patch the error turned the camera off
+    // until a restart; now it is logged, noted once, and the change holds for this session.
+    public static void SaveConfig()
+    {
+        try
+        {
+            ConfigStorage.Save(Config);
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+        {
+            MyLog.Default.Warning($"{Plugin.Name}: could not save the settings file: {e.Message}");
+            if (saveFailureNoted)
+                return;
+
+            saveFailureNoted = true;
+            MyAPIGateway.Utilities?.ShowNotification("Rover Camera: couldn't save the settings file, the change holds until you restart", NoteMs * 2, MyFontEnum.Red);
+        }
     }
 
     private static void Place(MyThirdPersonSpectator spectator, Vector3D up, bool snap, bool newShape)
@@ -551,6 +597,12 @@ internal static class ShipCamera
         var pivot = Collide(cockpit.GetHeadMatrix(true).Translation, CameraMath.Pivot(centerOfMass, pivotUp, top, framing.PivotLevel / 100f));
         underground = IsUnderground(pivot);
         var distance = MathHelper.Clamp(size * zoom, MinDistance, MaxDistance);
+        // Speed pull-back: the plane camera only, on top of the zoom (past Farthest zoom, up to 1.5
+        // times the zoom's distance and CameraMath.PullBackMaxMetres). The floor pitch, the raise and the cast below all use
+        // the larger distance. Speed in the world's frame (SE's planets don't move).
+        var pullTarget = PlaneCamera ? CameraMath.PullBackTarget(grid.Physics.LinearVelocity.Length(), TopSpeed(), values.PullBack) : 0.0;
+        pullTarget = CameraMath.RoomForPullBack(pullTarget, distance, CameraMath.PullBackMaxMetres);
+        distance = CameraMath.PulledBack(distance, CameraMath.StepPullBack(ref pullBack, pullTarget, Dt, snap), CameraMath.PullBackMaxMetres);
         var look = CameraMath.Direction(heading, up, pitch);
         var floorPitch = FloorPitch(pivot, distance);
         var orbit = CameraMath.Direction(heading, up, CameraMath.OrbitPitch(rig.ArmPitch, floorPitch, Config.LookUpBlend));
@@ -766,6 +818,11 @@ internal static class ShipCamera
         rig.SteeringAxes(hull, out var right, out var steerUp);
         CameraMath.CameraRelativeSteer(mouse, right, steerUp, hull.Right, hull.Up, hull.Backward, out rotation, out roll);
     }
+
+    // The world's top speed for the flying grid's size, as the game caps it (MyGridPhysics); 0 when
+    // the environment isn't loaded, and PullBackTarget then uses its fallback.
+    private static double TopSpeed() =>
+        MySector.EnvironmentDefinition == null ? 0.0 : MyGridPhysics.GetShipMaxLinearVelocity(grid.GridSizeEnum);
 
     private static Vector3D AboveGround(Vector3D position)
     {

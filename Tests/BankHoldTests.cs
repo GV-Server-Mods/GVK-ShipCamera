@@ -201,8 +201,38 @@ public class BankHoldTests
     [InlineData(false, true, 0.7f, false)]
     [InlineData(true, true, 0.0f, false)]
     [InlineData(false, false, 0.0f, false)]
+    [InlineData(false, true, -0.1f, false)]
+    [InlineData(false, true, -598.3f, false)]
     public void HoldRunsThroughTheTurnAndTheSettle(bool keysUsed, bool started, float seconds, bool active) =>
         Assert.Equal(active, CameraMath.BankHoldActive(keysUsed, started, seconds));
+
+    // Review of PR #10, finding 3: a mouse turn begun just before a seat change (or leaving a world)
+    // never rolls the next ship toward the old bank. ShipCamera forgets the hold on every seat change,
+    // release and world unload.
+    [Fact]
+    public void ASeatChangeForgetsTheBank()
+    {
+        var hold = new CameraMath.BankHoldState();
+        Assert.True(hold.Step(36000, true, false, 1f / 60f));
+        hold.Start = 0.4;
+        hold.Forget();
+        Assert.False(hold.Pending);
+        Assert.False(hold.Step(36010, false, false, 1f / 60f));
+        Assert.False(hold.Pending);
+    }
+
+    // World A at frame 36000 with a turn just begun, then world B counting from frame 100 without a
+    // reset: the time since the mouse is negative and the hold stops at once instead of running for
+    // ten minutes.
+    [Fact]
+    public void ALowerFrameCountNeverHolds()
+    {
+        var hold = new CameraMath.BankHoldState();
+        Assert.True(hold.Step(36000, true, false, 1f / 60f));
+        hold.Start = 0.4;
+        Assert.False(hold.Step(100, false, false, 1f / 60f));
+        Assert.False(hold.Pending);
+    }
 
     // MyGridGyroSystem never divides by less than 125000 kg m² of inertia.
     [Fact]

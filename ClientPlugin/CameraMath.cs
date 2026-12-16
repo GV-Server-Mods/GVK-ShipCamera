@@ -280,9 +280,42 @@ public static class CameraMath
         Math.Asin(MathHelper.Clamp(Vector3D.Dot(hullRight, up), -1.0, 1.0));
 
     // Q/E or key and gamepad steering take the bank over; otherwise the hold runs through a mouse turn
-    // and the settle time after it.
+    // and the settle time after it. A negative time (a frame count lower than the last steer's, as in
+    // a world loaded after another) never holds.
     public static bool BankHoldActive(bool keysUsed, bool started, float secondsSinceMouse) =>
-        !keysUsed && started && secondsSinceMouse <= BankHoldSettleSeconds;
+        !keysUsed && started && secondsSinceMouse >= 0f && secondsSinceMouse <= BankHoldSettleSeconds;
+
+    // Review of PR #10, 2026-12-14: the bank hold's state (ShipCamera.HoldBank): the bank when the
+    // mouse turn began, and the gameplay frame the mouse last steered on. Forgotten on every seat
+    // change, release and world unload: kept, a turn begun just before leaving a seat (or a world)
+    // rolled the next ship toward the old one's bank.
+    public struct BankHoldState
+    {
+        public double? Start;
+        public int LastSteerFrame;
+
+        public bool Pending => Start.HasValue;
+
+        public void Forget()
+        {
+            Start = null;
+            LastSteerFrame = 0;
+        }
+
+        // Whether the hold runs this frame (frameSeconds is one frame's length); clears the start
+        // when it doesn't.
+        public bool Step(int frame, bool steering, bool keysUsed, float frameSeconds)
+        {
+            if (steering)
+                LastSteerFrame = frame;
+
+            if (BankHoldActive(keysUsed, steering || Start.HasValue, (frame - LastSteerFrame) * frameSeconds))
+                return true;
+
+            Start = null;
+            return false;
+        }
+    }
 
     // The hold as a turn in indicator units, on the same world axes as CameraRelativeSteer's turn.
     public static Vector3D BankHoldTurn(Vector3D hullRight, Vector3D up, Vector3D angularVelocity, double bankDrift, double fullAcceleration)
@@ -489,6 +522,76 @@ public static class CameraMath
 
         return (float)MathHelper.ToDegrees(Math.Atan2(Vector3D.Dot(Vector3D.Cross(from, to), right), Vector3D.Dot(from, to)));
     }
+
+    // Owner, 2026-12-14: speed pull-back (plane camera). At speed the camera sits farther back so the
+    // plane and the way ahead stay in view. The setting is how much farther, in percent of the
+    // camera's distance, at the world's top speed for the grid's size (MyGridPhysics: the
+    // environment's SmallShipMaxSpeed or LargeShipMaxSpeed). Nothing below PullBackStartShare of that
+    // speed, a smoothstep from there to the top speed. The share then follows with a critically
+    // damped follow over PullBackSeconds (63% of a sudden change in 1.1 s, 90% in 1.9 s), so a boost
+    // or a stall never snaps the camera. Distance only: the view's direction, and so the aim and the
+    // steering, never change. Owner, 2026-12-14, after flying it: twice the zoom's distance was
+    // excessive, so the setting tops out at 50% (1.5 times the zoom's distance) and the pull-back
+    // never takes the camera past PullBackMaxMetres.
+    public const float PullBackStartShare = 0.25f;
+    public const float PullBackSeconds = 1f;
+    public const float PullBackMax = 50f;
+    public const double PullBackMaxMetres = 120.0;
+    // When the world's top speed can't be read: the game's default for both grid sizes.
+    public const float PullBackFallbackSpeed = 100f;
+
+    // The share of the distance to add for a speed in metres a second (any frame: SE's planets don't
+    // move, so the world's frame is the planet's), 0 to percent / 100.
+    public static double PullBackTarget(double speed, double topSpeed, float percent)
+    {
+        if (!(percent > 0f) || !(speed > 0.0))
+            return 0.0;
+        if (!(topSpeed > 1.0) || double.IsInfinity(topSpeed))
+            topSpeed = PullBackFallbackSpeed;
+
+        var start = topSpeed * PullBackStartShare;
+        var t = MathHelper.Clamp((speed - start) / (topSpeed - start), 0.0, 1.0);
+        return Math.Min(percent, PullBackMax) / 100.0 * t * t * (3.0 - 2.0 * t);
+    }
+
+    // One step of the share toward target, as SmoothShape; snap jumps to it. A steady target gives
+    // back exactly that target, so at 0 the share stays exactly 0.
+    public static double StepPullBack(ref Smoothed share, double target, float dt, bool snap)
+    {
+        if (snap || dt <= 0f || (share.Value == target && share.Rate == 0.0))
+        {
+            share.Value = target;
+            share.Rate = 0.0;
+            return target;
+        }
+
+        var omega = 2.0 / PullBackSeconds;
+        var x = omega * dt;
+        var decay = 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x);
+        var gap = share.Value - target;
+        var push = (share.Rate + omega * gap) * dt;
+        share.Rate = (share.Rate - omega * push) * decay;
+        share.Value = Math.Max(0.0, target + (gap + push) * decay);
+        // Settled (within a hundredth of a millimetre at 10 metres): exactly the target.
+        if (Math.Abs(share.Value - target) < 1e-6 && Math.Abs(share.Rate) < 1e-5)
+        {
+            share.Value = target;
+            share.Rate = 0.0;
+        }
+
+        return share.Value;
+    }
+
+    // Review of PR #10, 2026-12-14: the target share cut to what the distance has room for under
+    // maxDistance, before the easing. Capped only after it (PulledBack), a large zoom's camera ran into
+    // 120 m at up to 5.5 m/s and stopped dead in one frame; now it eases in there.
+    public static double RoomForPullBack(double target, double distance, double maxDistance) =>
+        distance > 0.0 && target > 0.0 ? Math.Min(target, Math.Max(0.0, maxDistance / distance - 1.0)) : target;
+
+    // The camera's distance with the pull-back share added (at most PullBackMax percent), up to
+    // maxDistance (never below the distance without it). Without a share it is the distance, exactly.
+    public static double PulledBack(double distance, double share, double maxDistance) =>
+        share > 0.0 ? Math.Min(distance * (1.0 + Math.Min(share, PullBackMax / 100.0)), Math.Max(distance, maxDistance)) : distance;
 
     // Scroll up zooms in. The zoom is a multiple of the grid size.
     public static float Zoom(float zoom, int wheelDelta, float min, float max)

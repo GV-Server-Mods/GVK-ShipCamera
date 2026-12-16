@@ -47,9 +47,26 @@ public static class HorizonPatch
         }
     }
 
-    // The ship-up marker draws with the HUD's horizon, so it shows and hides with the HUD.
+    private static bool failed;
+
+    // The ship-up marker draws with the HUD's horizon, so it shows and hides with the HUD. An error
+    // turns the marker off and logs once, so it can never break the game's HUD draw.
     [HarmonyPostfix]
-    public static void Postfix() => ShipCamera.DrawShipUpIndicator();
+    public static void Postfix()
+    {
+        if (failed)
+            return;
+
+        try
+        {
+            ShipCamera.DrawShipUpIndicator();
+        }
+        catch (Exception e)
+        {
+            failed = true;
+            MyLog.Default.Error($"{Plugin.Name}: ship-up marker turned off after an error: {e}");
+        }
+    }
 }
 
 [HarmonyPatch(typeof(MyThirdPersonSpectator))]
@@ -122,7 +139,8 @@ public static class MyShipControllerPatch
     // Mouse on camera: the mouse part of the rotation goes to the camera, never to the gyros.
     // Free look on Alt: the mouse part steers relative to the camera, not the hull, as the
     // Camera-relative steering setting says (MouseModes.SteersRelativeToCamera; the gyro scan runs
-    // only for "on unless gyro override").
+    // only for "on unless gyro override"), or always while the seat's Custom Data has a
+    // [Flight Assist] section with mouse aim (ShipCamera.Steering).
     // Keys and gamepad still rotate the ship in its own axes.
     // A cockpit that is not flying the grid (passenger seat, non-main cockpit) stores the input in a
     // sync value whose change event calls MoveAndRotate again (MyShipController.ClientStateOnValueChanged).
@@ -151,7 +169,7 @@ public static class MyShipControllerPatch
             rotationIndicator -= mouse;
             ShipCamera.AddLook(mouse);
         }
-        else if ((mouse != Vector2.Zero || ShipCamera.BankHoldPending) && Config.Current.Steering is var steering && steering != CameraSteering.Off
+        else if ((mouse != Vector2.Zero || ShipCamera.BankHoldPending) && ShipCamera.Steering(__instance) is var steering && steering != CameraSteering.Off
                  && MouseModes.SteersRelativeToCamera(ShipCamera.IsFlying(__instance), steering,
                      steering == CameraSteering.OnUnlessGyroOverride && ShipCamera.GyrosOverridden(__instance)))
         {

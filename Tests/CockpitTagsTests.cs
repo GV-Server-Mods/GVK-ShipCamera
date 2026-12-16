@@ -358,7 +358,7 @@ public class CockpitTagsTests
     public void ControlsAreNeverChanged()
     {
         var fields = typeof(CameraValues).GetFields().Select(f => f.Name).ToArray();
-        Assert.Equal(new[] { "Type", "InvertedView", "NoseUp", "NoseDown", "ZoomMin", "ZoomMax", "PositionLag", "PitchMin", "PitchMax", "RollLag", "BankShare" }, fields);
+        Assert.Equal(new[] { "Type", "InvertedView", "NoseUp", "NoseDown", "ZoomMin", "ZoomMax", "PositionLag", "PitchMin", "PitchMax", "RollLag", "BankShare", "PullBack" }, fields);
 
         foreach (var line in new[] { "steering=gyro", "steering=off", "mode=vanilla", "mousemode=camera", "vanilla=on", "key=/", "cameraRelativeSteering=false", "enabled=off" })
         {

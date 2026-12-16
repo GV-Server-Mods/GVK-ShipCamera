@@ -36,14 +36,21 @@ public static class CameraTypes
     // Owner, 2026-12-14: roll lag and bank share (plane camera, CameraRig.Roll). Roll lag is how late
     // the camera banks after the plane, in seconds; bank share how much of the plane's bank, measured
     // against the horizon, the camera copies, in percent. Lag 0 and share 100 are the camera before
-    // them. The defaults: a fifth of a second softens a snap roll without feeling loose, and the
-    // whole bank (owner, 2026-12-14, after flying 75%: below 100% the picture banks less than the
-    // plane, so a pull-up, which steers about the plane's own wings, looks tilted into the turn by the
+    // them. The defaults: a fifth of a second softens a snap roll without feeling loose, and half the
+    // bank (owner, 2026-12-15, after flying flight assist mouse aim with camera-relative steering
+    // always on: the mouse follows the picture, so a lower share no longer tilts the steering; was
+    // the whole bank, since a pull-up about the plane's own wings looks tilted into the turn by the
     // bank left out, 15 degrees in a 60 degree bank at 75%; SteeringFeelTests).
     public const float RollLagMax = 0.6f;
     public const float RollLagDefault = 0.2f;
     public const float BankShareMax = 100f;
-    public const float BankShareDefault = 100f;
+    public const float BankShareDefault = 50f;
+
+    // Owner, 2026-12-14: speed pull-back (CameraMath.PullBackTarget), off by default.
+    public const float PullBackDefault = 0f;
+
+    // Pull-back in percent kept in the slider's range; NaN is none.
+    public static float PullBackIn(float percent) => InRange(percent, 0f, CameraMath.PullBackMax, 0f);
 
     // Roll lag in seconds kept in the slider's range; NaN is no lag.
     public static float RollLagIn(float seconds) => InRange(seconds, 0f, RollLagMax, 0f);

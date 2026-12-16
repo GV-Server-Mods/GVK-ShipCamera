@@ -510,10 +510,10 @@ public class RollTests
     // ---- Settings ----
 
     [Fact]
-    public void TheDefaultsAreAFifthOfASecondAndTheWholeBank()
+    public void TheDefaultsAreAFifthOfASecondAndHalfTheBank()
     {
         Assert.Equal((0.2f, 0.6f), (CameraTypes.RollLagDefault, CameraTypes.RollLagMax));
-        Assert.Equal((100f, 100f), (CameraTypes.BankShareDefault, CameraTypes.BankShareMax));
+        Assert.Equal((50f, 100f), (CameraTypes.BankShareDefault, CameraTypes.BankShareMax));
         Assert.Equal((CameraTypes.RollLagMax, CameraTypes.BankShareMax), (CockpitTags.RollLagMax, CockpitTags.BankShareMax));
     }
 

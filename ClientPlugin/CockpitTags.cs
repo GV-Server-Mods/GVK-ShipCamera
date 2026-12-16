@@ -20,6 +20,8 @@ public struct CameraValues
     // The plane camera's roll lag (seconds) and bank share (percent): CameraTypes.
     public float RollLag;
     public float BankShare;
+    // The plane camera's speed pull-back (percent, CameraMath.PullBackTarget).
+    public float PullBack;
 }
 
 // Owner, 2026-12-13: per-cockpit camera profiles, read from a [Rover/Plane Camera] section (older names
@@ -27,7 +29,7 @@ public struct CameraValues
 // in the cockpit's Custom Data, INI style, beside any programmable block script's sections. Pure, so
 // the tests can reach it. Precedence: the player's Use cockpit tags switch, then the player's controls
 // (never in CameraValues), then the tags, then the player's settings for whatever the tags leave out.
-// Position lag, roll lag and bank share (and any shake or wider view added later) can only be lowered
+// Position lag, roll lag, bank share and speed pull-back (and any shake or wider view added later) can only be lowered
 // by a tag: a builder must not make a player motion sick.
 public static class CockpitTags
 {
@@ -47,6 +49,7 @@ public static class CockpitTags
     public const float LookUpHigh = 89f;
     public const float RollLagMax = CameraTypes.RollLagMax;
     public const float BankShareMax = CameraTypes.BankShareMax;
+    public const float PullBackMax = CameraMath.PullBackMax;
 
     // A key shown in a note is cut to this length.
     private const int NoteKeyLength = 24;
@@ -75,10 +78,12 @@ public static class CockpitTags
         public float RollLag;
         public bool HasBank;
         public float Bank;
+        public bool HasPullBack;
+        public float PullBack;
         // The first key in the section that was not understood (an unknown key or a bad value), or null.
         public string BadKey;
 
-        public bool Any => HasType || HasInverted || HasNoseUp || HasNoseDown || HasZoom || HasLag || HasLook || HasRollLag || HasBank;
+        public bool Any => HasType || HasInverted || HasNoseUp || HasNoseDown || HasZoom || HasLag || HasLook || HasRollLag || HasBank || HasPullBack;
     }
 
     // The camera settings in use: the player's, with the tags on top while the switch is on.
@@ -109,6 +114,8 @@ public static class CockpitTags
             values.RollLag = Math.Min(player.RollLag, tags.RollLag);
         if (tags.HasBank)
             values.BankShare = Math.Min(player.BankShare, tags.Bank);
+        if (tags.HasPullBack)
+            values.PullBack = Math.Min(player.PullBack, tags.PullBack);
         if (tags.HasLook)
         {
             values.PitchMin = tags.LookDown;
@@ -305,6 +312,13 @@ public static class CockpitTags
                 tags.Bank = Clamp(bank, 0f, BankShareMax);
                 return tags.HasBank = true;
 
+            case "pullback":
+                // Percent, with or without the % sign.
+                if (!Number(value.EndsWith("%", StringComparison.Ordinal) ? value.Substring(0, value.Length - 1) : value, out var pullBack))
+                    return false;
+                tags.PullBack = Clamp(pullBack, 0f, PullBackMax);
+                return tags.HasPullBack = true;
+
             default:
                 return false;
         }
@@ -355,6 +369,32 @@ public static class CockpitTags
         // The text is past the game's limit, or would be with the section: the game would cut it short.
         TooLong,
     }
+
+    public enum SaveOutcome
+    {
+        // Not in a seat: copied to the clipboard.
+        CopyNotSeated,
+        // The player may not change this block: copied to the clipboard.
+        CopyRefused,
+        // The Custom Data is too full: copied to the clipboard.
+        CopyTooLong,
+        // Write the new text into the seat's Custom Data.
+        Write,
+        // The seat already holds these settings.
+        AlreadySaved,
+    }
+
+    // Review of PR #10, 2026-12-14: what the settings button does. mayChange is the terminal's own
+    // check for changing the block (MyTerminalBlock.CanLocalPlayerChangeValue): a passenger seat, bed
+    // or toilet has no owner of its own, so the grid's owners decide (them, their faction or an
+    // admin), as for its Custom Data button in the terminal. The ownership check used before passed
+    // every unowned block, so anyone could overwrite another faction's passenger seat.
+    public static SaveOutcome Save(bool seated, bool mayChange, WriteResult result) =>
+        !seated ? SaveOutcome.CopyNotSeated
+        : !mayChange ? SaveOutcome.CopyRefused
+        : result == WriteResult.TooLong ? SaveOutcome.CopyTooLong
+        : result == WriteResult.Written ? SaveOutcome.Write
+        : SaveOutcome.AlreadySaved;
 
     // Owner, 2026-12-14: the settings button writes the player's own camera settings into the seat's
     // Custom Data. Only the first section of ours (any of its three names) is replaced, keeping its header;
@@ -421,7 +461,8 @@ public static class CockpitTags
         + "lag=" + Text(v.PositionLag) + newline
         + "look=" + Text(v.PitchMin) + "," + Text(v.PitchMax) + newline
         + "rolllag=" + Text(v.RollLag) + newline
-        + "bank=" + Text(v.BankShare) + newline;
+        + "bank=" + Text(v.BankShare) + newline
+        + "pullback=" + Text(v.PullBack) + newline;
 
     private static string Text(float value) => value.ToString("R", CultureInfo.InvariantCulture);
 
@@ -479,7 +520,8 @@ public static class CockpitTags
         && a.HasLag == b.HasLag && a.Lag == b.Lag
         && a.HasLook == b.HasLook && a.LookDown == b.LookDown && a.LookUp == b.LookUp
         && a.HasRollLag == b.HasRollLag && a.RollLag == b.RollLag
-        && a.HasBank == b.HasBank && a.Bank == b.Bank;
+        && a.HasBank == b.HasBank && a.Bank == b.Bank
+        && a.HasPullBack == b.HasPullBack && a.PullBack == b.PullBack;
 }
 
 // Keeps one block's last Custom Data text and its tags. Read reparses only when the block or the text

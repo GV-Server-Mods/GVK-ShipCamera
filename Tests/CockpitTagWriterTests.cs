@@ -5,7 +5,7 @@ using Xunit;
 
 namespace GvkShipCamera.Tests;
 
-// Owner, 2026-12-14: the "Save my settings to this cockpit" button (CockpitTags.Write). These pin that
+// Owner, 2026-12-14: the "Save to this cockpit" button (until 2026-12-15 "Save my settings to this cockpit") (CockpitTags.Write). These pin that
 // it replaces only our section, keeps every other byte and the text's line endings, writes what the
 // parser reads back, is stable on a second press, never writes past the game's limit, and that the
 // tags it writes change nothing on screen for the player who wrote them.
@@ -41,7 +41,7 @@ public class CockpitTagWriterTests
         BankShare = 40f,
     };
 
-    private const string DefaultsBody = "profile=rover\ninverted=on\nnoseup=75\nnosedown=60\nzoom=1.5-8\nlag=0\nlook=-60,85\nrolllag=0.2\nbank=100\n";
+    private const string DefaultsBody = "profile=rover\ninverted=on\nnoseup=75\nnosedown=60\nzoom=1.5-8\nlag=0\nlook=-60,85\nrolllag=0.2\nbank=100\npullback=0\n";
 
     private static string Written(string current, CameraValues values)
     {
@@ -211,7 +211,7 @@ public class CockpitTagWriterTests
     [Fact]
     public void EqualSettingsLeaveTheTextAlone()
     {
-        var mine = "[ShipCamera] \n; my rover\nLAG = 0\nprofile=Rover\ninverted=1\nnoseup=75.0\nnosedown=60\nzoom = 1.5 - 8\nlook=-60, 85\nRollLag=0.20\nBANK = 100%\n";
+        var mine = "[ShipCamera] \n; my rover\nLAG = 0\nprofile=Rover\ninverted=1\nnoseup=75.0\nnosedown=60\nzoom = 1.5 - 8\nlook=-60, 85\nRollLag=0.20\nBANK = 100%\nPullBack=0%\n";
         Assert.Equal(CockpitTags.WriteResult.Unchanged, CockpitTags.Write(mine, Player, out var text));
         Assert.Same(mine, text);
     }
@@ -265,4 +265,18 @@ public class CockpitTagWriterTests
         Assert.Equal(CockpitTags.WriteResult.Written, CockpitTags.Write(near, Player, out var replaced));
         Assert.EndsWith(tail, replaced);
     }
+
+    // Review of PR #10, finding 1: the button writes only when the terminal would let the player change
+    // the block. A passenger seat on another faction's grid is refused and the settings go to the
+    // clipboard, whatever the Custom Data holds.
+    [Theory]
+    [InlineData(false, false, CockpitTags.WriteResult.Unchanged, CockpitTags.SaveOutcome.CopyNotSeated)]
+    [InlineData(true, false, CockpitTags.WriteResult.Unchanged, CockpitTags.SaveOutcome.CopyRefused)]
+    [InlineData(true, false, CockpitTags.WriteResult.Written, CockpitTags.SaveOutcome.CopyRefused)]
+    [InlineData(true, false, CockpitTags.WriteResult.TooLong, CockpitTags.SaveOutcome.CopyRefused)]
+    [InlineData(true, true, CockpitTags.WriteResult.TooLong, CockpitTags.SaveOutcome.CopyTooLong)]
+    [InlineData(true, true, CockpitTags.WriteResult.Written, CockpitTags.SaveOutcome.Write)]
+    [InlineData(true, true, CockpitTags.WriteResult.Unchanged, CockpitTags.SaveOutcome.AlreadySaved)]
+    public void WritesOnlyWhereThePlayerMayChangeTheBlock(bool seated, bool mayChange, CockpitTags.WriteResult result, CockpitTags.SaveOutcome outcome) =>
+        Assert.Equal(outcome, CockpitTags.Save(seated, mayChange, result));
 }

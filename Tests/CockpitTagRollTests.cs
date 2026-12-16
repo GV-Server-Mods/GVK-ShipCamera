@@ -116,6 +116,20 @@ public class CockpitTagRollTests
         Assert.Equal(values.RollLag, applied.RollLag);
     }
 
+    // Owner, 2026-12-15: the default is half the bank. A player who keeps it gets a lower tag's value,
+    // and a higher one (bank=100 from a cockpit saved at the old default) leaves the 50.
+    [Theory]
+    [InlineData("bank=100", 50f)]
+    [InlineData("bank=75", 50f)]
+    [InlineData("bank=50", 50f)]
+    [InlineData("bank=30", 30f)]
+    [InlineData("bank=0", 0f)]
+    public void TheDefaultBankShareIsHalfAndATagOnlyLowersIt(string line, float expected)
+    {
+        Assert.Equal(50f, Player.BankShare);
+        Assert.Equal(expected, CockpitTags.Apply(Player, Read(line), true).BankShare);
+    }
+
     // With the switch off, or no section, the player's own two settings.
     [Fact]
     public void OffOrUntaggedIsThePlayers()
@@ -131,17 +145,17 @@ public class CockpitTagRollTests
     public void TheButtonWritesBothKeys()
     {
         Assert.Equal(CockpitTags.WriteResult.Written, CockpitTags.Write("", Player, out var text));
-        Assert.EndsWith("look=-60,85\nrolllag=0.2\nbank=100\n", text);
+        Assert.EndsWith("look=-60,85\nrolllag=0.2\nbank=50\npullback=0\n", text);
         var values = Player;
         values.RollLag = 0.45f;
         values.BankShare = 37.5f;
         Assert.Equal(CockpitTags.WriteResult.Written, CockpitTags.Write("", values, out text));
-        Assert.EndsWith("rolllag=0.45\nbank=37.5\n", text);
+        Assert.EndsWith("rolllag=0.45\nbank=37.5\npullback=0\n", text);
     }
 
     [Fact]
     public void TheClipboardHasBothKeys() =>
-        Assert.EndsWith("look=-60,85\r\nrolllag=0.2\r\nbank=100\r\n", CockpitTags.ClipboardText(Player));
+        Assert.EndsWith("look=-60,85\r\nrolllag=0.2\r\nbank=50\r\npullback=0\r\n", CockpitTags.ClipboardText(Player));
 
     // What it writes reads back as the player's settings, at the sliders' ends and between.
     [Theory]
@@ -184,7 +198,7 @@ public class CockpitTagRollTests
         Assert.Equal((Player.RollLag, Player.BankShare), (applied.RollLag, applied.BankShare));
 
         Assert.Equal(CockpitTags.WriteResult.Written, CockpitTags.Write(OlderSection, Player, out var text));
-        Assert.Equal(OlderSection + "rolllag=0.2\nbank=100\n", text);
+        Assert.Equal(OlderSection + "rolllag=0.2\nbank=50\npullback=0\n", text);
         Assert.Equal(CockpitTags.WriteResult.Unchanged, CockpitTags.Write(text, Player, out _));
     }
 
@@ -194,6 +208,6 @@ public class CockpitTagRollTests
     {
         var before = OlderSection + "bank=100\n";
         Assert.Equal(CockpitTags.WriteResult.Written, CockpitTags.Write(before, Player, out var text));
-        Assert.Equal(OlderSection + "rolllag=0.2\nbank=100\n", text);
+        Assert.Equal(OlderSection + "rolllag=0.2\nbank=50\npullback=0\n", text);
     }
 }

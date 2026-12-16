@@ -56,8 +56,8 @@ public class MouseModeTests
     public void CameraRelativeSteeringFollowsTheSetting(bool flying, CameraSteering steering, bool gyrosOverridden, bool expected) =>
         Assert.Equal(expected, MouseModes.SteersRelativeToCamera(flying, steering, gyrosOverridden));
 
-    // Old configs: camera-relative off = Off; on with step-aside on (or missing, which loads as on) =
-    // on unless gyro override; on with step-aside off = always on.
+    // Saved configs: camera-relative off = Off; on with step-aside on = on unless gyro override; on
+    // with step-aside off = always on.
     [Theory]
     [InlineData(false, true, CameraSteering.Off)]
     [InlineData(false, false, CameraSteering.Off)]
@@ -65,6 +65,30 @@ public class MouseModeTests
     [InlineData(true, false, CameraSteering.AlwaysOn)]
     public void OldSavedValuesMapToTheDropdown(bool cameraRelative, bool stepAside, CameraSteering expected) =>
         Assert.Equal(expected, MouseModes.SteeringFrom(cameraRelative, stepAside));
+
+    // Owner, 2026-12-15: always on by default. A fresh config reads it, and so does a config without
+    // the step-aside value (the PluginHub build's): XmlSerializer keeps the field's default for it.
+    [Fact]
+    public void SteeringIsAlwaysOnByDefault()
+    {
+        Assert.Equal(CameraSteering.AlwaysOn, MouseModes.SteeringDefault);
+        Assert.Equal(CameraSteering.AlwaysOn, MouseModes.SteeringFrom(MouseModes.DefaultCameraRelative, MouseModes.DefaultStepAside));
+        Assert.Equal(CameraSteering.AlwaysOn, MouseModes.SteeringFrom(true, MouseModes.DefaultStepAside));
+        Assert.Equal(CameraSteering.Off, MouseModes.SteeringFrom(false, MouseModes.DefaultStepAside));
+    }
+
+    // Owner, 2026-12-15: a seat with a [Flight Assist] section steers by the picture whatever the
+    // setting, through a gyro override too; without one the setting applies.
+    [Theory]
+    [InlineData(CameraSteering.Off)]
+    [InlineData(CameraSteering.AlwaysOn)]
+    [InlineData(CameraSteering.OnUnlessGyroOverride)]
+    public void AFlightAssistSeatAlwaysSteersByThePicture(CameraSteering setting)
+    {
+        Assert.Equal(CameraSteering.AlwaysOn, MouseModes.Effective(setting, flightAssistSeat: true));
+        Assert.True(MouseModes.SteersRelativeToCamera(true, MouseModes.Effective(setting, true), gyrosOverridden: true));
+        Assert.Equal(setting, MouseModes.Effective(setting, flightAssistSeat: false));
+    }
 
     // Picking a choice saves values that read back as that choice, and the PluginHub build, which reads
     // only the camera-relative value, sees it off exactly when the choice is Off.
