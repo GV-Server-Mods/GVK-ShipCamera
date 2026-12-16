@@ -84,7 +84,7 @@ public class FreeLookRollTests
     public static IEnumerable<object[]> StillCases() =>
         from bank in new[] { 0.0, 40.0 }
         from lag in new[] { 0.2f, 0.6f }
-        from share in new[] { 0f, 100f }
+        from share in new[] { 0f, 50f, 100f }
         from kind in new[] { "up and down", "turned at 60 up", "turned at 85 up", "turned at 85 down" }
         select new object[] { bank, lag, share, kind };
 
@@ -106,6 +106,43 @@ public class FreeLookRollTests
             Assert.True((run.SteerRights[k] - none.SteerRights[k]).Length() < 1e-9, $"frame {k}: steering right off lag 0");
             Assert.True((run.SteerUps[k] - none.SteerUps[k]).Length() < 1e-9, $"frame {k}: steering up off lag 0");
         }
+    }
+
+    // Review of main, 2026-12-15: after free look stops and returns to the nose, the bank share's aim
+    // trail lets out all it held, so the picture settles on the calm part of the bank (offset =
+    // calm * level) and stays there: the last second's picture roll holds still.
+    [Theory]
+    [InlineData(0.0, 50f)]
+    [InlineData(40.0, 50f)]
+    [InlineData(40.0, 0f)]
+    public void FreeLookSettlesTheBankShareAfterItStops(double bank, float share)
+    {
+        var rig = new CameraRig();
+        var framing = CameraTypes.PlaneFraming(CameraTypes.PlanePivotDefault, CameraTypes.PlaneChaseDefault);
+        var look = Look("turned at 85 up");
+        var rolls = new List<double>();
+        var hull = MatrixD.CreateRotationZ(MathHelper.ToRadians(bank));
+        for (var frame = 0; frame < 600; frame++)
+        {
+            var step = look(frame);
+            rig.Step(new CameraRig.Input
+            {
+                Hull = hull, OnPlanet = true, GravityUp = Vector3D.Up, Chasing = true,
+                FreeLook = step.HasValue, Look = step ?? Vector2.Zero,
+                Settings = new CameraRig.Settings
+                {
+                    PitchMin = -89f, PitchMax = 89f, ChasePitch = framing.ChasePitch, ReturnToCenter = true,
+                    Framing = framing.LookUpFraming, Plane = true, CalmBank = CameraTypes.CalmBank(share),
+                },
+                Fresh = frame == 0, Take = frame == 0,
+            }, Dt);
+            rolls.Add(rig.PictureRoll);
+        }
+
+        Assert.True(Math.Abs(rig.AimTrailBehind) < 1e-6, $"aim trail {rig.AimTrailBehind:E2} at the end");
+        var last = rolls.Skip(540).ToList();
+        Assert.True(last.Max() - last.Min() < 1e-6, $"picture roll still moving: {last.Min():F4} to {last.Max():F4}");
+        output.WriteLine($"settled picture roll {last.Last():F3}");
     }
 
     // The look set over the first second (from the default chase), then held while the plane rolls

@@ -138,6 +138,46 @@ public class SettingsTextFitTests
         }
     }
 
+    // Review of main, 2026-12-15: every dropdown's items, as the template's Dropdown names them (the
+    // enum's names split into words), with the row's label before the list.
+    // MyGuiControlCombobox (decompiled 1.208) draws the selected item at scale 0.72 in an area its
+    // width less the scroll bar thumb (46 of 1600), its margins (3 of 1600) and the 0.01 text offset,
+    // clipped there (no shrink or ellipsis unless asked). The list fills the row after its label,
+    // which takes at least Control.LabelMinWidth (0.18).
+    private const float RowWidth = 0.44f;
+    private const float LabelMinWidth = 0.18f;
+    private const float ItemTextScale = 0.72f;
+    private const float ComboboxTextInset = 46f / 1600f + 3f / 1600f + 0.01f;
+
+    public static IEnumerable<object[]> DropdownItems()
+    {
+        foreach (Match m in Regex.Matches(Config(), "\\[Dropdown\\((.*?)\\)\\]\\s*public\\s+(\\w+)\\s+(\\w+)", RegexOptions.Singleline))
+        {
+            var given = Regex.Match(m.Groups[1].Value, "label:\\s*\"([^\"]+)\"");
+            var label = given.Success ? given.Groups[1].Value : Words(m.Groups[3].Value);
+            var type = typeof(ClientPlugin.MouseMode).Assembly.GetType("ClientPlugin." + m.Groups[2].Value, true);
+            foreach (var name in Enum.GetNames(type))
+                yield return new object[] { label, UnCamelCase(name) };
+        }
+    }
+
+    // The template's Settings/Elements/Dropdown.cs UnCamelCase.
+    private static string UnCamelCase(string text) =>
+        Regex.Replace(Regex.Replace(text, @"(\P{Ll})(\P{Ll}\p{Ll})", "$1 $2"), @"(\p{Ll})(\P{Ll})", "$1 $2");
+
+    [Theory]
+    [MemberData(nameof(DropdownItems))]
+    public void DropdownItemFitsItsList(string label, string item)
+    {
+        foreach (var file in FontFiles)
+        {
+            var room = RowWidth - Math.Max(LabelMinWidth, Widest(label, file, TextScale)) - ComboboxTextInset;
+            var width = Widest(item, file, ItemTextScale);
+            output.WriteLine($"{file}: \"{item}\" {width:F4} of {room:F4}");
+            Assert.True(width <= room, $"\"{item}\" is {width:F4} wide in {file}, the \"{label}\" list has {room:F4}");
+        }
+    }
+
     // The measure itself: the old label ran past its button at every screen shape, by about a
     // fifth at 16:9 (the owner's report).
     [Fact]
