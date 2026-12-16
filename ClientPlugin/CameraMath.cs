@@ -288,11 +288,14 @@ public static class CameraMath
     // Review of PR #10, 2026-12-14: the bank hold's state (ShipCamera.HoldBank): the bank when the
     // mouse turn began, and the gameplay frame the mouse last steered on. Forgotten on every seat
     // change, release and world unload: kept, a turn begun just before leaving a seat (or a world)
-    // rolled the next ship toward the old one's bank.
+    // rolled the next ship toward the old one's bank. Review of main, 2026-12-15: also forgotten when a
+    // frame passes without a step (Alt free look, first person, another plugin holding the mouse): the
+    // player may have rolled the ship meanwhile, and the hold would roll it back to the old bank.
     public struct BankHoldState
     {
         public double? Start;
         public int LastSteerFrame;
+        public int LastStepFrame;
 
         public bool Pending => Start.HasValue;
 
@@ -300,12 +303,17 @@ public static class CameraMath
         {
             Start = null;
             LastSteerFrame = 0;
+            LastStepFrame = 0;
         }
 
         // Whether the hold runs this frame (frameSeconds is one frame's length); clears the start
-        // when it doesn't.
+        // when it doesn't. A second step on the same frame counts as no gap.
         public bool Step(int frame, bool steering, bool keysUsed, float frameSeconds)
         {
+            if (frame - LastStepFrame > 1 || frame < LastStepFrame)
+                Start = null;
+            LastStepFrame = frame;
+
             if (steering)
                 LastSteerFrame = frame;
 
