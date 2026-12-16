@@ -27,7 +27,7 @@ public class CockpitTagPullBackTests
     };
 
     // The section the button wrote before the pullback key existed.
-    private const string OlderSection = "[Rover/Plane Camera]\nprofile=plane\ninverted=on\nnoseup=75\nnosedown=60\nzoom=1.5-8\nlag=0\nlook=-60,85\nrolllag=0.2\nbank=100\n";
+    private const string OlderSection = "[Rover/Plane Camera]\nprofile=plane\ninverted=on\nnoseup=75\nnosedown=60\nzoom=1.5-8\nlag=0\nlook=-60,85\nrolllag=0.2\nbank=50\n";
 
     private static CockpitTags.Tags Read(string line) => CockpitTags.Parse("[Rover/Plane Camera]\n" + line);
 
@@ -82,8 +82,8 @@ public class CockpitTagPullBackTests
     public void TheButtonAndTheClipboardWriteIt()
     {
         Assert.Equal(CockpitTags.WriteResult.Written, CockpitTags.Write("", Player, out var text));
-        Assert.EndsWith("rolllag=0.2\nbank=100\npullback=50\n", text);
-        Assert.EndsWith("bank=100\r\npullback=50\r\n", CockpitTags.ClipboardText(Player));
+        Assert.EndsWith("rolllag=0.2\nbank=50\npullback=50\n", text);
+        Assert.EndsWith("bank=50\r\npullback=50\r\n", CockpitTags.ClipboardText(Player));
     }
 
     // What it writes reads back as the player's settings, and a second press is the same text.

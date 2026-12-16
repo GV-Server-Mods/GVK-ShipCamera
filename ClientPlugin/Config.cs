@@ -23,10 +23,11 @@ public class Config : INotifyPropertyChanged
     // Owner, 2026-12-13: cockpit profiles (CockpitTags). A config saved before this value existed has
     // none, and XmlSerializer keeps this default: on.
     private bool useCockpitTags = true;
-    private bool cameraRelativeSteering = true;
+    private bool cameraRelativeSteering = MouseModes.DefaultCameraRelative;
     // Owner, 2026-12-13: flight-assist compatibility (Steering). A config saved before this value
-    // existed has none, and XmlSerializer keeps this default: on, so it loads as "on unless gyro override".
-    private bool stepAsideForGyroOverride = true;
+    // existed has none, and XmlSerializer keeps this default: off since 2026-12-15, so it loads as
+    // "always on" (MouseModes.SteeringDefault). A config that saved it keeps what it saved.
+    private bool stepAsideForGyroOverride = MouseModes.DefaultStepAside;
     private bool returnToCenter = true;
     private bool attachedSizeLimit = true;
 
@@ -95,7 +96,7 @@ public class Config : INotifyPropertyChanged
 
     // One dropdown over the two saved values below (MouseModes.SteeringFrom); not saved itself.
     [XmlIgnore]
-    [Dropdown(label: "Camera-relative steering", description: "Free look on Alt.\nCamera-relative: the mouse turns the ship the way the camera\nsees it, so mouse up still raises the nose on screen\nwhen you fly upside down.\nOff: the mouse turns the ship in its own axes, as in vanilla.\nAlways on: camera-relative all the time.\nOn unless gyro override (default): camera-relative, but while\nany gyro on the ship has Override on, the mouse works\nas in vanilla, so the plugin doesn't fight scripts or mods\nthat fly the ship through Override (flight assists, for\nexample). Camera-relative returns when Override is off.\nIn the plane camera, camera-relative steers by the picture:\nmouse up moves the nose up the screen at any bank share\nor roll lag. Off steers the plane's own axes")]
+    [Dropdown(label: "Camera-relative steering", description: "Free look on Alt.\nCamera-relative: the mouse turns the ship the way the camera\nsees it, so mouse up still raises the nose on screen\nwhen you fly upside down.\nOff: the mouse turns the ship in its own axes, as in vanilla.\nAlways on (default): camera-relative all the time,\nflight assist mouse aim included.\nOn unless gyro override: camera-relative, but while\nany gyro on the ship has Override on, the mouse works\nas in vanilla, for scripts or mods that fly the ship\nthrough Override and read the mouse in its own axes.\nCamera-relative returns when Override is off.\nA cockpit with a [Flight Assist] section is always\ncamera-relative, unless the section turns mouse aim off.\nIn the plane camera, camera-relative steers by the picture:\nmouse up moves the nose up the screen at any bank share\nor roll lag. Off steers the plane's own axes")]
     public CameraSteering Steering
     {
         get => MouseModes.SteeringFrom(cameraRelativeSteering, stepAsideForGyroOverride);
@@ -259,14 +260,14 @@ public class Config : INotifyPropertyChanged
         set => SetField(ref planeChasePitch, value);
     }
 
-    [Slider(0f, CameraTypes.RollLagMax, 0.05f, label: "Plane: roll lag", description: "Plane camera. How late the camera banks after your plane.\nHigher lets the picture roll in softly behind a snap roll;\n0 banks with the plane at once.\nThe camera never falls more than about 45° behind.\nWith camera-relative steering the mouse follows the picture.\nWith a flight assist script, keep it low or at 0: the lag\ntilts the view while the script rolls the plane", unit: "s")]
+    [Slider(0f, CameraTypes.RollLagMax, 0.05f, label: "Plane: roll lag", description: "Plane camera. How late the camera banks after your plane.\nHigher lets the picture roll in softly behind a snap roll;\n0 banks with the plane at once.\nThe camera never falls more than about 45° behind.\nWith camera-relative steering the mouse follows the picture,\nflight assist mouse aim included.\nWith steering in the plane's own axes (Off, or on unless\ngyro override while a flight assist flies), keep it low:\nthe lag tilts the mouse's axes while the plane rolls", unit: "s")]
     public float PlaneRollLag
     {
         get => planeRollLag;
         set => SetField(ref planeRollLag, value);
     }
 
-    [Slider(0f, CameraTypes.BankShareMax, 5f, label: "Plane: bank share", description: "Plane camera, on planets. How much of your plane's bank\nthe camera copies; lower is calmer.\n100% banks fully with the plane; 0% keeps the horizon level.\nWith camera-relative steering the mouse follows the picture:\nbelow 100% a pull-up in a bank climbs more than it turns.\nWith a flight assist script, or Camera-relative steering Off,\nkeep it at 100%: the mouse then turns the plane in its\nown axes, which match the picture only at 100%.\nIt banks fully when you fly near straight up or down\nor upside down, so loops never flip", unit: "%")]
+    [Slider(0f, CameraTypes.BankShareMax, 5f, label: "Plane: bank share", description: "Plane camera, on planets. How much of your plane's bank\nthe camera copies; lower is calmer.\n100% banks fully with the plane; 0% keeps the horizon level;\n50% is the default.\nWith camera-relative steering the mouse follows the picture:\nbelow 100% a pull-up in a bank climbs more than it turns.\nFlight assist mouse aim then works at any bank share.\nWith steering in the plane's own axes (Off, or on unless\ngyro override while a flight assist flies), keep it at 100%:\nthose axes match the picture only at 100%.\nIt banks fully when you fly near straight up or down\nor upside down, so loops never flip", unit: "%")]
     public float PlaneBankShare
     {
         get => planeBankShare;

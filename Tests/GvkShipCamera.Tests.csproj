@@ -17,6 +17,7 @@
     <Compile Include="..\ClientPlugin\CameraRig.cs" Link="Plugin\CameraRig.cs" />
     <Compile Include="..\ClientPlugin\CameraType.cs" Link="Plugin\CameraType.cs" />
     <Compile Include="..\ClientPlugin\CockpitTags.cs" Link="Plugin\CockpitTags.cs" />
+    <Compile Include="..\ClientPlugin\FlightAssist.cs" Link="Plugin\FlightAssist.cs" />
   </ItemGroup>
 
   <ItemGroup>
