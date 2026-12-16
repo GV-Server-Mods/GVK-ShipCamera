@@ -245,6 +245,10 @@ public sealed class CameraRig
     // 0 exactly without them, and always in the rover camera once a switch has eased out.
     public double PictureRoll { get; private set; }
 
+    // How far the bank share's offset trails aiming's change of it (AimTrail), in degrees per unit of
+    // the setting. For the tests.
+    internal double AimTrailBehind => aimTrail.Behind;
+
     private bool Easing => cutElapsed < LatchCutSeconds;
 
     public bool Turning => progress > 0f && progress < 1f;
@@ -386,22 +390,28 @@ public sealed class CameraRig
         var shown = lagShown.Value;
 
         // The bank share's offset is calm * (level - the aim trail): see BankLevel and OffsetLookLag.
+        // Review of main, 2026-12-15: with no calm (the rover camera, space, bank share 100%) there is
+        // no offset, so the level isn't worked out and the trail is cleared: a steep look in the plane
+        // camera at share 100 or in space left a trail that showed as the calm eased in (a lower share,
+        // or onto a planet). The rover camera's level picture has no bank to trail.
         var baseUp = AcrossLook(Up, look, Heading, Pitch);
-        var level = BankLevel(look, baseUp);
+        if (calm <= 0f)
+            aimTrail = default;
         double offset;
         Vector3D target;
         if (fresh || !rollStarted || dt <= 0f)
         {
             rollSpeed = lagAngle = 0.0;
             aimTrail = default;
-            offset = calm > 0f ? calm * level : 0.0;
+            offset = calm > 0f ? calm * BankLevel(look, baseUp) : 0.0;
             target = Rotate(baseUp, look, offset);
         }
         else
         {
             var fromLook = aimed ? unaimedLook : look;
             var fromUp = aimed ? AcrossLook(Up, unaimedLook, unaimedHeading, unaimedPitch) : baseUp;
-            var fromLevel = aimed ? BankLevel(unaimedLook, fromUp) : level;
+            var level = calm > 0f ? BankLevel(look, baseUp) : 0.0;
+            var fromLevel = aimed && calm > 0f ? BankLevel(unaimedLook, fromUp) : level;
 
             // Owner, 2026-12-14: the lag follows only the roll the ship gives the picture, measured
             // along the look line as it was before the camera aimed it this frame. Aiming (free look,
@@ -416,7 +426,8 @@ public sealed class CameraRig
 
             // Owner, 2026-12-15: the bank share's offset follows the ship at once, and aiming's
             // change of it trails by OffsetLookLag.
-            aimTrail.Step(level - fromLevel, dt);
+            if (calm > 0f)
+                aimTrail.Step(level - fromLevel, dt);
             offset = calm > 0f ? calm * (level - aimTrail.Behind) : 0.0;
             target = Rotate(baseUp, look, offset);
             if (lag > 0f && shown > 0f)

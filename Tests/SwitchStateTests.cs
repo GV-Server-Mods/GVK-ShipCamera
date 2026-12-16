@@ -121,4 +121,39 @@ public class SwitchStateTests
             Assert.True((a.Forward - b.Forward).Length() < 1e-9 && (a.Up - b.Up).Length() < 1e-9, $"frame {k}: the view moved at the edge");
         }
     }
+
+    // Review of main, 2026-12-15 (finding 4): free look swept up and around, banked 40 degrees, where
+    // the picture has no calm part of the bank (the rover camera, the plane camera at bank share 100 or
+    // in space), then the plane camera at bank share 50 the frame the look stops. No aim trail is kept
+    // there, so none shows as the calm eases in. Before, the plane camera at share 100 or in space
+    // kept one (the rover camera's level picture has no bank to trail).
+    [Theory]
+    [InlineData("rover camera")]
+    [InlineData("plane camera at share 100")]
+    [InlineData("plane camera in space")]
+    public void ALookWithoutTheCalmBankLeavesNoAimTrail(string before)
+    {
+        var rig = new CameraRig();
+        var hull = MatrixD.CreateRotationZ(MathHelper.ToRadians(40.0));
+        for (var frame = 0; frame < 240; frame++)
+        {
+            var looking = frame >= 30 && frame < 120;
+            var after = frame >= 120;
+            var space = before == "plane camera in space" && !after;
+            var input = Plane(new CameraRig.Input
+            {
+                Hull = hull, OnPlanet = !space, GravityUp = space ? hull.Up : Vector3D.Up, Chasing = true,
+                FreeLook = looking, Look = looking ? new Vector2(1.5f, 3f) : Vector2.Zero,
+                Settings = new CameraRig.Settings
+                {
+                    PitchMin = -89f, PitchMax = 89f, ChasePitch = -15f, ReturnToCenter = true,
+                    CalmBank = CameraTypes.CalmBank(before == "plane camera at share 100" && !after ? 100f : 50f),
+                },
+                Fresh = frame == 0, Take = frame == 0,
+            }, after || before != "rover camera");
+            rig.Step(input, Dt);
+            if (!after)
+                Assert.True(rig.AimTrailBehind == 0.0, $"frame {frame}: aim trail {rig.AimTrailBehind:E2} with no calm bank");
+        }
+    }
 }
