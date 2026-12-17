@@ -15,7 +15,8 @@ using VRageMath;
 namespace ClientPlugin.Patches;
 
 // The HUD's artificial horizon takes the cockpit's orientation from its WorldMatrix; while this camera
-// drives, ShipCamera.HorizonMatrix hands it a replacement, and the ship-up marker draws after it. If a game update renames the method, the patch
+// drives, ShipCamera.HorizonMatrix hands it a replacement. The postfix only notes that the horizon ran;
+// the ship-up marker draws later, from HudDrawPatch. If a game update renames the method, the patch
 // is skipped and the plugin still loads.
 [HarmonyPatch]
 [SuppressMessage("ReSharper", "UnusedType.Global")]
@@ -47,10 +48,32 @@ public static class HorizonPatch
         }
     }
 
+    // Draws nothing: other plugins that smooth the horizon (SmoothFrames) take the first text drawn
+    // inside this method for the altitude readout, so the ship-up marker must not draw here.
+    [HarmonyPostfix]
+    public static void Postfix() => ShipCamera.MarkHorizonDrawn();
+}
+
+// The ship-up marker draws here, after the HUD screen's Draw has run the horizon, so it shows and
+// hides with the HUD exactly as when it drew inside the horizon method, and no plugin that watches
+// that method sees its text. Draw is a public override; if a game update changes it, the patch is
+// skipped and the marker stays off.
+[HarmonyPatch]
+[SuppressMessage("ReSharper", "UnusedType.Global")]
+[SuppressMessage("ReSharper", "UnusedMember.Global")]
+public static class HudDrawPatch
+{
+    private static readonly MethodBase Target = AccessTools.DeclaredMethod(typeof(MyGuiScreenHudSpace), "Draw", Type.EmptyTypes);
+
+    [HarmonyPrepare]
+    public static bool Prepare() => Target != null;
+
+    [HarmonyTargetMethod]
+    public static MethodBase TargetMethod() => Target;
+
     private static bool failed;
 
-    // The ship-up marker draws with the HUD's horizon, so it shows and hides with the HUD. An error
-    // turns the marker off and logs once, so it can never break the game's HUD draw.
+    // An error turns the marker off and logs once, so it can never break the game's HUD draw.
     [HarmonyPostfix]
     public static void Postfix()
     {

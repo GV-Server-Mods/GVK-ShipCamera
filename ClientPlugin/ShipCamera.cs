@@ -395,7 +395,12 @@ internal static class ShipCamera
 
     // The ship-up marker: a short label under the HUD's altitude readout, below the crosshair, while
     // the camera rides the ship's up for a loop (CameraMath.ShipUpIndicatorAlpha). Space, where the
-    // camera always uses the ship's up, never shows it.
+    // camera always uses the ship's up, never shows it. It draws when the HUD screen's Draw finishes,
+    // in the same HUD draw as the horizon (HorizonFrame says whether the horizon ran).
+    private static readonly HorizonFrame horizonFrame = new HorizonFrame();
+
+    public static void MarkHorizonDrawn() => horizonFrame.Mark();
+
     private static readonly Color ShipUpColor = new Color(255, 176, 0);
     // Vanilla's HUD text scale (MyGuiScreenHudSpace), and the label's drop below the crosshair: the
     // altitude readout sits 0.03 below it.
@@ -404,6 +409,9 @@ internal static class ShipCamera
 
     public static void DrawShipUpIndicator()
     {
+        if (!horizonFrame.Take())
+            return;
+
         if (!(MySession.Static?.ControlledEntity is MyCockpit controlled) || controlled != cockpit || !IsDriving(cockpit))
             return;
 
