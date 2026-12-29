@@ -141,7 +141,8 @@ public static class MyThirdPersonSpectatorPatch
 [SuppressMessage("ReSharper", "UnusedMember.Global")]
 public static class MyCockpitPatch
 {
-    // Look-around (Alt) turns this camera instead of the cockpit's head angles.
+    // Look-around (Alt), or a mod's view turn (ModViewTurn), turns this camera instead of the
+    // cockpit's head angles.
     [HarmonyPrefix]
     [HarmonyPatch(nameof(MyCockpit.Rotate))]
     public static bool RotatePrefix(MyCockpit __instance, Vector2 rotationIndicator)
@@ -149,7 +150,7 @@ public static class MyCockpitPatch
         if (!ShipCamera.IsDriving(__instance))
             return true;
 
-        ShipCamera.AddLook(rotationIndicator);
+        ShipCamera.TurnView(__instance, rotationIndicator);
         return false;
     }
 }
@@ -186,6 +187,7 @@ public static class MyShipControllerPatch
             return;
 
         __state = inMoveAndRotate = true;
+        ShipCamera.Steered(Vector2.Zero, Vector2.Zero);
         if (ShipCamera.Mode == MouseMode.MouseOnCamera)
         {
             rotationIndicator -= mouse;
@@ -193,7 +195,7 @@ public static class MyShipControllerPatch
         }
         else if ((mouse != Vector2.Zero || ShipCamera.BankHoldPending) && Config.Current.Steering is var steering && steering != CameraSteering.Off
                  && MouseModes.SteersRelativeToCamera(ShipCamera.IsFlying(__instance), steering,
-                     steering == CameraSteering.OnUnlessGyroOverride && ShipCamera.GyrosOverridden(__instance)))
+                     steering == CameraSteering.OnUnlessGyroOverride && ShipCamera.GyrosOverridden(__instance), ShipCamera.ModTurnsView))
         {
             // The bank hold keeps running a moment after the mouse stops, while the ship settles.
             var keysUsed = rollIndicator != 0f || rotationIndicator != mouse;
@@ -202,8 +204,10 @@ public static class MyShipControllerPatch
             if (mouse != Vector2.Zero)
                 ShipCamera.SteerFromCamera(mouse, out rotation, out roll);
             ShipCamera.HoldBank(mouse != Vector2.Zero, keysUsed, ref rotation, ref roll);
+            var unsteered = rotationIndicator;
             rotationIndicator += rotation - mouse;
             rollIndicator += roll;
+            ShipCamera.Steered(unsteered, rotationIndicator);
         }
         else
             ShipCamera.ForgetBank();

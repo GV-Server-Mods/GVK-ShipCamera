@@ -119,6 +119,18 @@ internal static class ShipCamera
 
     public static void AddLook(Vector2 rotationIndicator) => pendingLook += rotationIndicator;
 
+    // A mod's view turn in the seat (ModViewTurn), and whether one is holding the free look now.
+    private static ModViewTurn modViewTurn;
+
+    public static bool ModTurnsView => modViewTurn.Active(MySession.Static.GameplayFrameCounter);
+
+    public static void Steered(Vector2 before, Vector2 after) => modViewTurn.Steered(before, after);
+
+    // A view turn of the driven cockpit: the game's own look-around, or a mod's.
+    public static void TurnView(MyShipController controller, Vector2 rotationIndicator) =>
+        AddLook(modViewTurn.Turn(rotationIndicator, MyInput.Static.IsLookAround() || controller.PrimaryLookaround,
+            MySession.Static.GameplayFrameCounter));
+
     // True when this controller is the one flying its grid.
     public static bool IsFlying(MyShipController controller) =>
         controller.CubeGrid?.GridSystems?.ControlSystem?.GetShipController()?.ControllableEntity == controller;
@@ -356,7 +368,7 @@ internal static class ShipCamera
             OnPlanet = onPlanet,
             GravityUp = onPlanet ? (Vector3D)(-gravity / strength) : hull.Up,
             Chasing = mode == MouseMode.FreeLookOnAlt,
-            FreeLook = mode == MouseMode.MouseOnCamera || MyInput.Static.IsLookAround(),
+            FreeLook = MouseModes.FreeLook(mode, MyInput.Static.IsLookAround(), ModTurnsView),
             Look = new Vector2(-pendingLook.X * degrees, -pendingLook.Y * degrees),
             Settings = new CameraRig.Settings
             {
@@ -454,6 +466,7 @@ internal static class ShipCamera
         tags = default;
         tagsFromMain = false;
         pendingLook = Vector2.Zero;
+        modViewTurn = default;
         bankHold.Forget();
         if (hasSphere)
         {
@@ -515,6 +528,7 @@ internal static class ShipCamera
         grid = controlled.CubeGrid;
         nextGroupRefresh = 0;
         zoom = MathHelper.Clamp(zoom, values.ZoomMin, values.ZoomMax);
+        modViewTurn = default;
         bankHold.Forget();
     }
 
@@ -535,6 +549,7 @@ internal static class ShipCamera
         attachedGrids.Clear();
         tagsFromMain = false;
         pendingLook = Vector2.Zero;
+        modViewTurn = default;
         bankHold.Forget();
     }
 

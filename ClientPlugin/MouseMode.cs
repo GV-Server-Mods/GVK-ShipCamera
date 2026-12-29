@@ -26,6 +26,11 @@ public static class MouseModes
     public static MouseMode Effective(MouseMode saved, bool flying) =>
         flying || saved == MouseMode.Vanilla ? saved : MouseMode.MouseOnCamera;
 
+    // The mouse aims the camera and nothing chases: mouse on camera, Alt held (lookAround), or a mod
+    // turning the view (ModViewTurn).
+    public static bool FreeLook(MouseMode mode, bool lookAround, bool modTurnsView) =>
+        mode == MouseMode.MouseOnCamera || lookAround || modTurnsView;
+
     // The next saved mode. In a seat that isn't flying, modes that look the same there are skipped,
     // so every press changes what the seat does.
     public static MouseMode Next(MouseMode saved, bool flying)
@@ -56,8 +61,10 @@ public static class MouseModes
     // flight-assist script or mod then flies the ship and reads the cockpit's mouse and roll input
     // in the hull's own axes, so the camera-relative remap, and its roll part above all, turned
     // the plane on its own (owner, 2026-12-13). AlwaysOn keeps it on through an override.
-    public static bool SteersRelativeToCamera(bool flying, CameraSteering steering, bool gyrosOverridden) =>
-        flying && steering switch
+    // Nor while a mod turns the view (ModViewTurn): the mouse then looks around, and the mod reads it
+    // as it is.
+    public static bool SteersRelativeToCamera(bool flying, CameraSteering steering, bool gyrosOverridden, bool modTurnsView = false) =>
+        flying && !modTurnsView && steering switch
         {
             CameraSteering.AlwaysOn => true,
             CameraSteering.OnUnlessGyroOverride => !gyrosOverridden,
